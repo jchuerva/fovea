@@ -26,6 +26,12 @@ This is a proof plan for the design contracts. No test below has run in this rep
 | Derived index | Deterministic vectors can be stored, indexed, searched, deleted, and rebuilt to equivalent results without original media or inference. |
 | Incremental index updates | Changes, deletions, and an interrupted rebuild recover without stale results or a corrupt final index. |
 | Model provider | Record quality, latency, peak RAM, failure modes, cost, privacy behavior, and model/version provenance using representative isolated inputs. |
+| Provider configuration | Select providers independently by capability; reject unsupported capabilities and record the selected model revision with each result. |
+| Python runtime and isolation | Verify supported Python/runtime versions, reproducible environment setup, and that an inference-worker failure does not take down the API or operator controls. |
+| Worker limits | Measure peak memory and throughput at configured concurrency; increasing workers must not unintentionally load multiple model copies beyond the verified memory budget. |
+| Discovery and controls | Verify configured catalog folders and scan intervals, and exercise pause, resume, skip, and stop without losing or duplicating job state. |
+| Operator UI | Verify database/folder configuration, worker controls, error redaction, and accurate summaries across restart and recovery. |
+| Processed marker | Verify the marker identifies media type, provider/model revision, and analysis time; changed sources or model revisions are detected as stale. Confirm that user tags and other manual metadata are preserved. |
 | Backup and restore | A consistent backup restores catalog records and permits a complete index rebuild. Original file hashes remain unchanged. |
 | REST contract | Bounded requests, typed filters, stable media references, authorization, errors, job status, and sensitive-data logging are tested. |
 
@@ -35,6 +41,8 @@ Test storage and index behavior at representative scales of 1,000, 10,000, and 1
 
 - Routine property loss or unsafe external writes block the proposed catalog-write model.
 - An index that requires original media or inference to rebuild blocks the derived-index design.
+- A visible processed tag without reliable model and source provenance must not be accepted as the sole evidence that analysis is current.
+- Worker concurrency that exceeds the verified memory budget blocks production use.
 - Lost manual metadata, corrupt catalogs, unbounded locks, or inability to restore from a consistent backup block production use.
 - A model that does not meet the verified memory, privacy, cost, or quality target must not be selected for production.
 
