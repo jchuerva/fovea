@@ -1,0 +1,55 @@
+# Fovea validation plan
+
+This is a proof plan for the design contracts. No test below has run in this repository yet, and no result should be considered proven until reproducible evidence is recorded.
+
+## Safety rules
+
+- Use an isolated, disposable catalog and test media.
+- Do not attach production catalogs or private originals.
+- Keep private media, database copies, credentials, and tokens out of Git.
+- Record the catalog application version, operating system, architecture, dependency versions, and commits used.
+- Restore a baseline between destructive tests.
+- Close the catalog application before file-level backups; use the SQLite backup API for live backups.
+- Mark every unexecuted check as `NOT RUN`.
+
+## Validation gates
+
+| Gate | Acceptance evidence |
+|---|---|
+| Native schema | Record the exact catalog version, table/trigger/index definitions, and a passing baseline `integrity_check`. No schema change is observed. |
+| Catalog reads | Resolve paths, types, tags, ratings, comments, relations, and groups with real isolated fixtures. |
+| External writes | Add namespaced Fovea records without losing manual tags, comments, ratings, captions, or unrelated properties. |
+| Property persistence | Values survive service restart, catalog rescan, maintenance, and upgrade behavior selected for the POC. |
+| Identity lifecycle | Rename, move, copy, delete/reimport, paired-source handling, and native ID changes have documented reconciliation behavior. |
+| Concurrent access | A catalog application and external Fovea writes do not corrupt data, lose updates, or cause unbounded locks. |
+| Payload size | Measure representative 10 KB, 100 KB, 1 MB, and 10 MB property payloads for storage and latency behavior. |
+| Derived index | Deterministic vectors can be stored, indexed, searched, deleted, and rebuilt to equivalent results without original media or inference. |
+| Incremental index updates | Changes, deletions, and an interrupted rebuild recover without stale results or a corrupt final index. |
+| Model provider | Record quality, latency, peak RAM, failure modes, cost, privacy behavior, and model/version provenance using representative isolated inputs. |
+| Backup and restore | A consistent backup restores catalog records and permits a complete index rebuild. Original file hashes remain unchanged. |
+| REST contract | Bounded requests, typed filters, stable media references, authorization, errors, job status, and sensitive-data logging are tested. |
+
+Test storage and index behavior at representative scales of 1,000, 10,000, and 100,000 items, with 500,000 optional. Synthetic results are performance evidence only, not proof of production behavior.
+
+## Blocking conditions
+
+- Routine property loss or unsafe external writes block the proposed catalog-write model.
+- An index that requires original media or inference to rebuild blocks the derived-index design.
+- Lost manual metadata, corrupt catalogs, unbounded locks, or inability to restore from a consistent backup block production use.
+- A model that does not meet the verified memory, privacy, cost, or quality target must not be selected for production.
+
+## Required evidence
+
+Record each gate as:
+
+```text
+PASS | FAIL | BLOCKED | NOT RUN
+Versions and commits:
+Command:
+Expected:
+Observed:
+Logs or artifacts:
+Limitations:
+```
+
+Compilation alone is not validation. Keep exact commands, inputs, and observed output so another person can reproduce the result.
