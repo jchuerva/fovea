@@ -1,6 +1,6 @@
 # Storage and index contract
 
-Fovea uses the catalog database as the durable source of analysis and embedding data. `fovea-index.db` is a disposable search index, not a second authoritative catalog.
+Fovea uses the catalog database as the intended durable source of analysis and embedding data. `fovea-index.db` is a disposable search index, not a second authoritative catalog. For the initial local version, configuration and operational job state are stored in JSON files owned by the Fovea service, rather than a separate service database.
 
 ## Store roles
 
@@ -27,9 +27,15 @@ These property names are proposals, not a stable API:
 | Embeddings | `fovea.embedding.visual`, `fovea.embedding.text` |
 | Frame results | `fovea.frame.0001.analysis`, `fovea.frame.0001.embedding.visual` |
 
-Each reusable record should be a versioned JSON envelope containing enough information to identify the model or provider revision, source fingerprint, and processing contract. Exact field names, status values, and retry records remain open.
+The product should identify already-analyzed photos and videos, including which model processed them and when. A visible Fovea catalog tag is one proposed marker. It must not be the only authoritative record: tags may be edited or removed, and a simple “processed” flag cannot distinguish model revisions or changed source files.
+
+The authoritative Fovea record should be a versioned envelope containing the capability, provider and model identity, model revision, analysis time, source fingerprint, processing-contract version, and result status. Exact field names and status values remain open. Whether a visible native tag is written, and its naming and update behavior, remains subject to catalog lifecycle validation.
 
 The proposed embedding representation is a Float32 little-endian Base64 vector with dimensions, normalization, model identity, and source fingerprint. It must not become an implementation assumption until payload and compatibility tests pass.
+
+Model selection is configuration-driven and can vary by capability. A record produced by one captioning or embedding model must not be treated as interchangeable with another model's result. When a relevant source fingerprint, model revision, or processing contract changes, Fovea must be able to identify the result as stale and determine whether reanalysis is required.
+
+The operator-configured catalog location and folder selection determine discovery scope. Folder selection filters cataloged media; it does not authorize scanning arbitrary unindexed paths.
 
 ## Logical media identity
 
@@ -70,11 +76,14 @@ Incremental deletion, reindexing after model changes, corrupt-index recovery, an
 
 - Keep catalog transactions short.
 - Never hold a write transaction during analysis or model inference.
+- Persist enough job state to report pending, running, completed, skipped, and failed work and to recover safely after a service restart.
+- Keep the service as the sole writer of its JSON configuration and operational-state files. Use versioned, crash-safe updates and reconcile job state against catalog provenance after restart.
 - Use bounded lock retries and fail visibly when writes cannot complete.
 - Check source identity before committing a result.
 - Prefer atomic, repeatable record updates.
 - Use a consistent SQLite backup mechanism; do not copy a live main database file alone.
 - Test restore, reimport, upgrade, and index rebuild behavior before relying on catalog-only recovery.
 - Preserve manual tags, comments, ratings, and captions during all Fovea writes.
+- Do not infer successful processing from a visible tag alone; reconcile it with the versioned model and source record.
 
 The catalog write path remains blocked until these invariants are demonstrated on an isolated catalog.
