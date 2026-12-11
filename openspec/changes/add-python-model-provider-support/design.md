@@ -15,15 +15,16 @@ See `proposal.md` for motivation. The current repository contains design documen
 
 **Non-Goals:**
 
-- Selecting or benchmarking the final Florence-2 variant, embedding model, or Apple Vision integration in this change.
+- Selecting a final production Florence-2 variant; this change includes a caption trial and measurements, not a production-model commitment.
+- Implementing MobileCLIP embeddings, video processing, semantic search, or Apple Vision integration in this change.
 - Selecting a production web framework, vector engine, authentication mechanism, or database-write strategy.
-- Implementing the service or changing the native catalog schema.
+- Implementing the full operator service or changing the native catalog schema.
 
 ## Decisions
 
 ### Use Python throughout the application
 
-The service and inference workers use Python. Florence-2 and SigLIP 2 have direct Python/PyTorch ecosystem support; using Go for service orchestration would add a second language, toolchain, and cross-language contract without removing the need for an inference process.
+The service and inference workers use Python. Integrate Florence-2 captions first, followed by MobileCLIP image/text embeddings in a separate change; using Go for service orchestration would add a second language, toolchain, and cross-language contract without removing the need for an inference process.
 
 Alternative considered: Go service with Python model workers. It retains Go's concurrency and binary-distribution characteristics, but adds duplicated configuration and result types and a second deployment toolchain. The target workload is expected to be inference- and memory-bound, so this is not the preferred initial design.
 
@@ -39,7 +40,7 @@ Alternative considered: run inference inside the service process. This is simple
 
 Configuration selects a provider and model revision for each capability, such as image description, image embedding, or text embedding. The service validates that the selected provider supports the requested capability.
 
-Florence-2 is the initial candidate for descriptions and related image tasks. SigLIP 2 is a candidate for image/text embeddings. Apple Vision is a possible macOS-specific provider. These providers are not interchangeable; the provider contract is stable while model-specific capabilities and outputs remain explicit.
+Florence-2 is the first integration for descriptions. MobileCLIP follows as the image/text embedding provider for semantic search across photos and videos. Embed photos and sampled video frames with its image encoder and queries with its matching text encoder; do not assume native video-model support. Frame sampling, timestamps, parent-video references, aggregation, and ranking belong to later video/search changes. MobileCLIP runtime and variant selection require quality and memory validation. Apple Vision is a possible later macOS-specific provider. These providers are not interchangeable; the provider contract is stable while model-specific capabilities and outputs remain explicit.
 
 Alternative considered: one global model setting. It would incorrectly imply that every model supplies the same capabilities and could allow incompatible embeddings to be mixed.
 
@@ -80,5 +81,5 @@ There is no implementation to migrate. Update the service design and project doc
 - Should processed status be represented by a visible native tag, a namespaced catalog property, or both?
 - What JSON schema, atomic update procedure, and operational log-retention policy should the initial release use?
 - What exact pause, stop, retry, and skip semantics should the operator UI expose?
-- Which model variants and runtime settings meet quality and memory targets on the Mac mini?
+- Which Florence-2 and, in the follow-on integration, MobileCLIP variants and runtime settings meet quality and memory targets on the Mac mini?
 - Which catalog folders can be selected, and how should the UI safely accept their local paths?

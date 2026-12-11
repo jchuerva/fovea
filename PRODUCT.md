@@ -18,6 +18,8 @@ Fovea enriches an existing media catalog with AI-generated metadata and semantic
 
 Fovea keeps model selection, analysis provenance, operational state, and a derived search index separate from the source catalog.
 
+The planned integrations start with Florence-2 for captions, followed by MobileCLIP for image/text embeddings. Semantic search will cover cataloged photos and videos, using sampled frames for video matches.
+
 ## Operating Context
 
 The first usable experience is local: an operator checks a digiKam SQLite database from a simple settings page, then later selects cataloged photos for analysis.

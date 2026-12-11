@@ -54,7 +54,7 @@ A provider adapter receives a logical media reference, a source fingerprint, opt
 
 Fovea owns the provider contract, validation, storage, and retry policy so provider implementations do not define the persistence contract. Provider selection is configuration, not a hard-coded application choice. Configure providers by capability because a captioning model and an embedding model do different jobs.
 
-Florence-2 is the initial candidate for image descriptions and related vision tasks. SigLIP 2 is a candidate for visual and text embeddings. Apple Vision is a possible macOS-specific provider. These are not equivalent models: the configured provider must support the requested capability. Keep model identifiers and revisions explicit. Compare candidates for quality, memory use, latency, and privacy before selecting them for regular use. Changing an embedding model or revision may require reanalysis and index rebuilding.
+Integrate Florence-2 first for image descriptions, then MobileCLIP for compatible image and text embeddings. MobileCLIP will embed photos and sampled video frames; its matching text encoder will embed search queries for semantic search across photos and videos. It is not a native video-understanding model: frame sampling and video-level ranking remain separate Fovea responsibilities. Apple Vision is a possible later macOS-specific provider. These are not equivalent models: the configured provider must support the requested capability. Keep model identifiers and revisions explicit. Validate runtime, variant, quality, memory use, latency, and privacy before selecting production defaults. Changing an embedding model or revision may require reanalysis and index rebuilding.
 
 The service and inference workers are both Python. Keeping inference separately supervised is a process-isolation decision, not a second-language architecture. The worker communication contract should remain independent of model-specific libraries and types.
 
@@ -76,12 +76,14 @@ The web app is Python-only, with server-rendered pages and no JavaScript framewo
 ## Search
 
 - Structured search filters catalog metadata.
-- Semantic search embeds the query and searches the derived vector index.
+- Semantic search uses MobileCLIP's matching text encoder to search compatible photo and sampled-video-frame embeddings in the derived vector index.
 - Hybrid search combines vector results with structured filters.
 - Similar-media search starts from a stored or provided reference.
 - Final results are hydrated from current catalog records.
 
 The vector engine, quantization, ranking, and pagination behavior are open.
+
+Video matches must retain frame timestamps and resolve to their cataloged video. Frame sampling, aggregation, and ranking must be designed and validated before enabling video search.
 
 ## Runtime and security boundaries
 
@@ -96,7 +98,7 @@ The vector engine, quantization, ranking, and pagination behavior are open.
 
 ## Open questions
 
-- Which Florence-2 variant and runtime meet quality, privacy, and memory limits on the target machine?
+- Which Florence-2 and MobileCLIP variants and runtimes meet quality, privacy, and memory limits on the target machine?
 - Which capability-specific provider configuration should be the default, and how should model changes trigger reanalysis?
 - What taxonomy, language, and confidence policy should control generated tags?
 - Where should durable job state and operational logs live, and how should pause, stop, skip, and recovery behave?

@@ -35,6 +35,8 @@ The proposed embedding representation is a Float32 little-endian Base64 vector w
 
 Model selection is configuration-driven and can vary by capability. A record produced by one captioning or embedding model must not be treated as interchangeable with another model's result. When a relevant source fingerprint, model revision, or processing contract changes, Fovea must be able to identify the result as stale and determine whether reanalysis is required.
 
+Florence-2 caption integration comes first; MobileCLIP image/text embeddings follow. Photo and sampled-video-frame embeddings must identify the compatible MobileCLIP model and revision used for text queries. Frame records must retain their timestamp and parent video reference so search can return cataloged videos. Sampling and aggregation contracts remain to be designed and versioned.
+
 The operator-configured catalog location and folder selection determine discovery scope. Folder selection filters cataloged media; it does not authorize scanning arbitrary unindexed paths.
 
 ## Logical media identity

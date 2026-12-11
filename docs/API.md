@@ -16,7 +16,7 @@ The API serves both search clients and the local-only operator web UI in the ini
 | Media | `GET /media/{id}/thumbnail` | Return an authorized thumbnail. |
 | Analysis | `GET /media/{id}/analysis` | Return stored Fovea analysis. |
 | Search | `POST /search/structured` | Search catalog metadata with typed filters. |
-| Search | `POST /search/semantic` | Search by query embedding. |
+| Search | `POST /search/semantic` | Search photos and videos using compatible MobileCLIP text and photo/frame embeddings. |
 | Search | `POST /search/hybrid` | Combine vector and structured constraints. |
 | Search | `POST /search/similar` | Find media similar to a supplied reference. |
 | Operations | `GET /analysis/status` | Report analysis processing status. |
@@ -43,6 +43,7 @@ Configuration routes for the database location, folder scope, worker concurrency
 - The API does not expose raw SQL, connection strings, database paths, tokens, or provider credentials.
 - Administrative configuration accepts only paths the local service is authorized to access; responses and logs must not disclose raw database or media paths to ordinary clients.
 - Analysis status and summaries distinguish each configured provider/model revision and do not treat a visible catalog tag alone as proof of current analysis.
+- Florence-2 captions are integrated first, followed by MobileCLIP embeddings. Semantic search must use matching image/text model revisions, return cataloged photo or video references, and retain matched-frame timestamps for video results; exact payloads and video ranking remain open.
 
 ## Security
 
