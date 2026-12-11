@@ -71,6 +71,8 @@ The worker setting controls concurrent analysis work. The relationship between c
 
 The initial UI is for local use on the Mac that runs Fovea. Remote access is out of scope until authentication, authorization, and transport security are designed.
 
+The web app is Python-only, with server-rendered pages and no JavaScript framework or Node build step. The current settings page uses Python's standard-library HTTP server. Before adding another operator UI page, switch to FastAPI with Jinja2 templates so the UI can grow without hand-rolled routing and templating.
+
 ## Search
 
 - Structured search filters catalog metadata.

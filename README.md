@@ -1,8 +1,24 @@
 # Fovea
 
-Fovea is a planned Python service for media analysis and semantic search. It enriches an existing media catalog with AI-generated metadata, provides a local web UI for operations, and maintains a derived vector index.
+Fovea is a Python service for read-only media-catalog discovery, with planned AI analysis and semantic search.
 
-The repository currently contains project documentation. Implementation behavior and integration safety have not yet been validated.
+## Check a digiKam catalog
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
+
+```bash
+uv run --locked --no-dev fovea
+```
+
+Open `http://127.0.0.1:8000/settings`. On macOS, click **Choose and test catalog** and select `digikam4.db`. You can also enter its local path manually and click **Test catalog connection**. The page reports whether Fovea can open the catalog read-only, validate its schema, and run a sample catalog query. Connection-check results are also written as redacted JSON lines in the terminal running the service.
+
+Run the development tests with:
+
+```bash
+uv run --locked pytest -q
+```
+
+The check does not save the database path, modify the catalog, or modify original media.
 
 ## Documentation
 
@@ -10,6 +26,7 @@ The repository currently contains project documentation. Implementation behavior
 - [Project overview](docs/README.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Storage and index contract](docs/STORAGE.md)
+- [Catalog discovery contract](docs/CATALOG.md)
 - [REST contract](docs/API.md)
 - [Validation plan](docs/VALIDATION.md)
 

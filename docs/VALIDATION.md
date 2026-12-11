@@ -37,6 +37,26 @@ This is a proof plan for the design contracts. No test below has run in this rep
 
 Test storage and index behavior at representative scales of 1,000, 10,000, and 100,000 items, with 500,000 optional. Synthetic results are performance evidence only, not proof of production behavior.
 
+## Read-only catalog discovery
+
+Run the implemented discovery and settings checks with:
+
+```bash
+uv run --locked pytest -q tests/test_reader.py tests/test_discovery.py tests/test_web.py
+```
+
+Expected evidence:
+
+- The catalog connection opens with SQLite `mode=ro` and rejects an attempted write.
+- Unsupported schema fields fail with a typed error before discovery returns results.
+- Only cataloged photos from the selected album subtree are returned; unindexed and non-photo media are excluded.
+- Missing, traversal, directory, and symlink-escape sources are reported without raw paths.
+- Catalog database and original-media hashes are unchanged after discovery and `/settings` checks.
+- `/settings` is reachable only through a loopback host and reports success or a stable error category.
+- Each connection check emits one JSON log record without the submitted database or media paths.
+
+These fixture tests prove the read-only contract against the documented synthetic digiKam schema. They do not prove compatibility with a real catalog. For that final check, start `uv run --locked --no-dev fovea`, select the real local database at `/settings`, and record the visible result and redacted terminal event without committing the private path or database.
+
 ## Blocking conditions
 
 - Routine property loss or unsafe external writes block the proposed catalog-write model.
