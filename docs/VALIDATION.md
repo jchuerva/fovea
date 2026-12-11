@@ -25,8 +25,9 @@ This is a proof plan for the design contracts. No test below has run in this rep
 | Payload size | Measure representative 10 KB, 100 KB, 1 MB, and 10 MB property payloads for storage and latency behavior. |
 | Derived index | Deterministic vectors can be stored, indexed, searched, deleted, and rebuilt to equivalent results without original media or inference. |
 | Incremental index updates | Changes, deletions, and an interrupted rebuild recover without stale results or a corrupt final index. |
-| Model provider | Record quality, latency, peak RAM, failure modes, cost, privacy behavior, and model/version provenance using representative isolated inputs. |
+| Model provider | Validate Florence-2 captions first, then MobileCLIP image/text embeddings. Record quality, latency, peak RAM, failure modes, cost, privacy behavior, and model/version provenance using representative isolated inputs. |
 | Provider configuration | Select providers independently by capability; reject unsupported capabilities and record the selected model revision with each result. |
+| Semantic photo/video search | Verify MobileCLIP text queries match compatible photo and sampled-video-frame embeddings, reject incompatible embedding spaces, and return cataloged media references with matched-frame timestamps for videos. Record retrieval quality and validate sampling, video ranking, and index recovery on isolated photos and videos. |
 | Python runtime and isolation | Verify supported Python/runtime versions, reproducible environment setup, and that an inference-worker failure does not take down the API or operator controls. |
 | Worker limits | Measure peak memory and throughput at configured concurrency; increasing workers must not unintentionally load multiple model copies beyond the verified memory budget. |
 | Discovery and controls | Verify configured catalog folders and scan intervals, and exercise pause, resume, skip, and stop without losing or duplicating job state. |

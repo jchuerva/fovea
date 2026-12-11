@@ -9,7 +9,7 @@ Fovea needs to integrate with local vision models whose strongest runtimes are P
 - Define Fovea as a Python service, including its web/API, scheduling, persistence, and indexing components.
 - Require model selection to be configuration-driven and provider implementations to conform to a stable Fovea-owned contract.
 - Isolate model inference from the service process so model failures and memory pressure do not take down service controls.
-- Start with Florence-2 as the initial provider candidate without making it the only supported or permanent model.
+- Integrate Florence-2 first for captions, with MobileCLIP image/text embeddings as the next model integration in a separate change. The later semantic-search workflow will cover photos and videos using photo and sampled-video-frame embeddings; providers remain replaceable.
 
 ## Capabilities
 

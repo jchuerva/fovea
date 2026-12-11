@@ -2,6 +2,8 @@
 
 Fovea is a Python service for read-only media-catalog discovery, with planned AI analysis and semantic search.
 
+The planned model sequence is Florence-2 for captions, then MobileCLIP for image/text embeddings and semantic search across photos and sampled video frames.
+
 ## Check a digiKam catalog
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:

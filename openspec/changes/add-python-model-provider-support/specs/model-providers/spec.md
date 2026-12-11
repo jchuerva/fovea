@@ -4,6 +4,8 @@
 
 Lets operators select and replace local vision-model providers by capability while keeping Fovea's analysis results traceable to the model and source that produced them.
 
+The integration sequence is Florence-2 captions first, then MobileCLIP image/text embeddings in a follow-on change. Captioning and embedding are separate capabilities; the generic contract below does not require this change to implement MobileCLIP or the later photo/video semantic-search workflow.
+
 ## ADDED Requirements
 
 ### Requirement: Configure providers by analysis capability

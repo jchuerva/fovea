@@ -9,7 +9,7 @@ Fovea is a Python service for analyzing cataloged photos and videos and providin
 - Starting, pausing, resuming, stopping, and skipping analysis work.
 - Reporting processing summaries and errors through the web UI.
 - Generating controlled tags and contextual descriptions.
-- Generating visual and text embeddings.
+- Generating compatible image and text embeddings with MobileCLIP after the initial Florence-2 caption integration.
 - Sampling and analyzing video frames, then aggregating video-level results.
 - Recording which model and revision analyzed each source, and when.
 - Persisting versioned Fovea records in the existing catalog database after external writes are validated.
@@ -45,6 +45,6 @@ The constraints below are design intent, not evidence that the integration works
 - The native catalog schema is not modified.
 - Persisted embeddings are authoritative inputs to a disposable derived index.
 - A web UI and REST API provide configuration and operations.
-- Florence-2 is the initial model candidate; provider and model selection remain configurable so other models can be evaluated.
+- Integrate Florence-2 first for captions, then MobileCLIP for image/text embeddings and semantic search across photos and sampled video frames. Provider and model selection remain configurable; runtime, variant, quality, and memory use need validation.
 - The worker limit, discovery interval, exact job recovery behavior, processed marker, taxonomy, frame sampling, index engine, API payloads, and authentication still need design and validation.
 - Validation against an isolated catalog has **not run**.
