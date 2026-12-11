@@ -1,6 +1,19 @@
 [build-system]
-requires = ["setuptools>=58"]
+requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "fovea"
+version = "0.1.0"
+description = "Local read-only digiKam catalog discovery and analysis service"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+fovea = "fovea.web:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<9"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

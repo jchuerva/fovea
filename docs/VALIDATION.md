@@ -42,7 +42,7 @@ Test storage and index behavior at representative scales of 1,000, 10,000, and 1
 Run the implemented discovery and settings checks with:
 
 ```bash
-python3 -m pytest -q tests/test_reader.py tests/test_discovery.py tests/test_web.py
+uv run --locked pytest -q tests/test_reader.py tests/test_discovery.py tests/test_web.py
 ```
 
 Expected evidence:
@@ -55,7 +55,7 @@ Expected evidence:
 - `/settings` is reachable only through a loopback host and reports success or a stable error category.
 - Each connection check emits one JSON log record without the submitted database or media paths.
 
-These fixture tests prove the read-only contract against the documented synthetic digiKam schema. They do not prove compatibility with a real catalog. For that final check, start `python3 -m fovea.web`, submit the real local database path at `/settings`, and record the visible result and redacted terminal event without committing the private path or database.
+These fixture tests prove the read-only contract against the documented synthetic digiKam schema. They do not prove compatibility with a real catalog. For that final check, start `uv run --locked --no-dev fovea`, select the real local database at `/settings`, and record the visible result and redacted terminal event without committing the private path or database.
 
 ## Blocking conditions
 
