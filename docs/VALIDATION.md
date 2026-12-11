@@ -58,6 +58,34 @@ Expected evidence:
 
 These fixture tests prove the read-only contract against the documented synthetic digiKam schema. They do not prove compatibility with a real catalog. For that final check, start `uv run --locked --no-dev fovea`, select the real local database at `/settings`, and record the visible result and redacted terminal event without committing the private path or database.
 
+## Florence-2 caption trial
+
+**Status: BLOCKED for production-memory acceptance**
+
+- Runtime: macOS 27.2, ARM64, Python 3.9.6, PyTorch 2.7.1, Transformers 4.49.0,
+  Pillow 11.1.0, and the MPS backend.
+- Host memory: 17,179,869,184 bytes (16 GB). The target memory budget is 8 GB,
+  so this smoke host cannot provide the required target-Mac evidence.
+- Provider/model: `florence-2`, `microsoft/Florence-2-base-ft`, revision
+  `f6c1a25888ffc1d945ee8a1a77ac833c7303d46e`.
+- Input: isolated 640x480 JPEG with SHA-256
+  `8cd28b372908bcaa704a438965f8de47238c9514d5efefa89c510b82032f9d18`.
+- Command:
+  `uv run --locked --extra florence fovea-caption --photo <isolated-photo>`
+- The first run observed 21,794.34 ms end-to-end provider latency and
+  1,899,511,808 bytes peak worker RSS while downloading and loading the model.
+- The next run observed 4,630.05 ms end-to-end provider latency and 1,772,388,352
+  bytes peak worker RSS with the model files cached.
+- Caption: "A light green car is parked in front of a yellow building. There is
+  a brown door on the building behind the car."
+
+This verifies the isolated command and MPS smoke path, but it is not caption
+quality, latency, or peak-memory acceptance for the 8 GB target. Run the command
+on that target with several representative isolated photos, score caption
+quality, and record cold and steady-state latency plus peak RSS before selecting
+any production worker count. The implementation is bounded to one in-flight
+request; that safety limit is not a measured production concurrency default.
+
 ## Blocking conditions
 
 - Routine property loss or unsafe external writes block the proposed catalog-write model.

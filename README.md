@@ -22,6 +22,25 @@ uv run --locked pytest -q
 
 The check does not save the database path, modify the catalog, or modify original media.
 
+## Try Florence-2 captions
+
+Model selection is not part of `/settings` yet. That page only checks the
+digiKam catalog. Install the optional Python runtime with:
+
+```bash
+uv sync --locked --extra florence
+```
+
+Then caption one local photo:
+
+```bash
+uv run --locked --extra florence fovea-caption --photo /path/to/photo.jpg
+```
+
+The first run downloads the pinned Florence-2 model into the local Hugging
+Face cache. The photo stays on your computer and is not uploaded or modified.
+MobileCLIP is planned but is not implemented or installable through Fovea yet.
+
 ## Documentation
 
 - [Roadmap](docs/ROADMAP.md)
@@ -29,6 +48,7 @@ The check does not save the database path, modify the catalog, or modify origina
 - [Architecture](docs/ARCHITECTURE.md)
 - [Storage and index contract](docs/STORAGE.md)
 - [Catalog discovery contract](docs/CATALOG.md)
+- [Model provider contract](docs/MODEL_PROVIDERS.md)
 - [REST contract](docs/API.md)
 - [Validation plan](docs/VALIDATION.md)
 

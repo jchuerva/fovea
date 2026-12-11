@@ -1,0 +1,213 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, Optional, Tuple
+
+from fovea.models.contracts import (
+    AnalysisCapability,
+    ProviderOutput,
+    ProviderRequest,
+    ProviderSelection,
+)
+from fovea.models.registry import ProviderRegistry
+
+FLORENCE_PROVIDER_ID = "florence-2"
+FLORENCE_MODEL_ID = "microsoft/Florence-2-base-ft"
+FLORENCE_MODEL_REVISION = "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e"
+FLORENCE_CAPTION_TASK = "<MORE_DETAILED_CAPTION>"
+CAPTION_TASKS = frozenset(
+    {
+        "<CAPTION>",
+        "<DETAILED_CAPTION>",
+        "<MORE_DETAILED_CAPTION>",
+    }
+)
+
+
+@dataclass(frozen=True)
+class RuntimeCaption:
+    text: str
+    diagnostics: Dict[str, object]
+
+
+class Florence2Runtime:
+    def __init__(self, selection: ProviderSelection) -> None:
+        self.selection = selection
+        self._model = None
+        self._processor = None
+        self._torch = None
+        self._device = None
+        self._dtype = None
+
+    def caption(
+        self,
+        source_path: str,
+        task_prompt: str,
+        *,
+        max_new_tokens: int,
+        num_beams: int,
+    ) -> RuntimeCaption:
+        self._load()
+        from PIL import Image, ImageOps
+
+        with Image.open(source_path) as original:
+            image = ImageOps.exif_transpose(original).convert("RGB")
+            image_size = image.size
+            inputs = self._processor(
+                text=task_prompt,
+                images=image,
+                return_tensors="pt",
+            )
+
+        prepared = {}
+        for name, value in inputs.items():
+            if hasattr(value, "to"):
+                kwargs = {}
+                if getattr(value, "is_floating_point", lambda: False)():
+                    kwargs["dtype"] = self._dtype
+                prepared[name] = value.to(self._device, **kwargs)
+            else:
+                prepared[name] = value
+
+        with self._torch.inference_mode():
+            generated_ids = self._model.generate(
+                input_ids=prepared["input_ids"],
+                pixel_values=prepared["pixel_values"],
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+                num_beams=num_beams,
+            )
+        generated_text = self._processor.batch_decode(
+            generated_ids,
+            skip_special_tokens=False,
+        )[0]
+        parsed = self._processor.post_process_generation(
+            generated_text,
+            task=task_prompt,
+            image_size=image_size,
+        )
+        caption = parsed.get(task_prompt)
+        if not isinstance(caption, str) or not caption.strip():
+            raise RuntimeError("Florence-2 returned no caption text")
+        return RuntimeCaption(
+            text=caption.strip(),
+            diagnostics={
+                "runtime": "transformers",
+                "device": self._device,
+                "task_prompt": task_prompt,
+                "max_new_tokens": max_new_tokens,
+                "num_beams": num_beams,
+            },
+        )
+
+    def _load(self) -> None:
+        if self._model is not None:
+            return
+        try:
+            import torch
+            from transformers import AutoModelForCausalLM, AutoProcessor
+        except ImportError as error:
+            raise RuntimeError(
+                "Florence-2 runtime dependencies are not installed. "
+                "Run uv sync --locked --extra florence."
+            ) from error
+
+        self._torch = torch
+        if torch.cuda.is_available():
+            self._device = "cuda:0"
+            self._dtype = torch.float16
+        elif torch.backends.mps.is_available():
+            self._device = "mps"
+            self._dtype = torch.float32
+        else:
+            self._device = "cpu"
+            self._dtype = torch.float32
+
+        self._processor = AutoProcessor.from_pretrained(
+            self.selection.model_id,
+            revision=self.selection.revision,
+            trust_remote_code=True,
+        )
+        self._model = AutoModelForCausalLM.from_pretrained(
+            self.selection.model_id,
+            revision=self.selection.revision,
+            trust_remote_code=True,
+            torch_dtype=self._dtype,
+        ).to(self._device)
+        self._model.eval()
+
+
+class Florence2CaptionProvider:
+    def __init__(
+        self,
+        selection: ProviderSelection,
+        runtime: Optional[Florence2Runtime] = None,
+    ) -> None:
+        if selection.provider != FLORENCE_PROVIDER_ID:
+            raise ValueError("This adapter requires the florence-2 provider")
+        self.selection = selection
+        self._runtime = runtime or Florence2Runtime(selection)
+
+    def analyze(self, request: ProviderRequest) -> ProviderOutput:
+        if request.capability is not AnalysisCapability.CAPTION:
+            raise ValueError("Florence-2 caption provider only supports captions")
+        if not request.source_path:
+            raise ValueError("Florence-2 caption requests require a local source path")
+        task_prompt = str(
+            request.options.get("task_prompt", FLORENCE_CAPTION_TASK)
+        )
+        if task_prompt not in CAPTION_TASKS:
+            raise ValueError(f"Unsupported Florence-2 caption task '{task_prompt}'")
+        max_new_tokens = _bounded_integer(
+            request.options.get("max_new_tokens", 256),
+            name="max_new_tokens",
+            minimum=1,
+            maximum=1024,
+        )
+        num_beams = _bounded_integer(
+            request.options.get("num_beams", 3),
+            name="num_beams",
+            minimum=1,
+            maximum=3,
+        )
+        runtime_caption = self._runtime.caption(
+            str(Path(request.source_path)),
+            task_prompt,
+            max_new_tokens=max_new_tokens,
+            num_beams=num_beams,
+        )
+        if not runtime_caption.text.strip():
+            raise RuntimeError("Florence-2 returned an empty caption")
+        return ProviderOutput(
+            data={"caption": runtime_caption.text.strip()},
+            diagnostics={
+                **runtime_caption.diagnostics,
+                "model_id": self.selection.model_id,
+                "model_revision": self.selection.revision,
+            },
+        )
+
+
+def register_florence_provider(registry: ProviderRegistry) -> None:
+    registry.register(
+        FLORENCE_PROVIDER_ID,
+        {AnalysisCapability.CAPTION},
+        Florence2CaptionProvider,
+    )
+
+
+def _bounded_integer(
+    value,
+    *,
+    name: str,
+    minimum: int,
+    maximum: int,
+) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer")
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"{name} must be an integer") from error
+    if parsed < minimum or parsed > maximum:
+        raise ValueError(f"{name} must be between {minimum} and {maximum}")
+    return parsed
