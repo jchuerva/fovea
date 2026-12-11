@@ -54,7 +54,7 @@ A provider adapter receives a logical media reference, a source fingerprint, opt
 
 Fovea owns the provider contract, validation, storage, and retry policy so provider implementations do not define the persistence contract. Provider selection is configuration, not a hard-coded application choice. Configure providers by capability because a captioning model and an embedding model do different jobs.
 
-Integrate Florence-2 first for image descriptions, then MobileCLIP for compatible image and text embeddings. MobileCLIP will embed photos and sampled video frames; its matching text encoder will embed search queries for semantic search across photos and videos. It is not a native video-understanding model: frame sampling and video-level ranking remain separate Fovea responsibilities. Apple Vision is a possible later macOS-specific provider. These are not equivalent models: the configured provider must support the requested capability. Keep model identifiers and revisions explicit. Validate runtime, variant, quality, memory use, latency, and privacy before selecting production defaults. Changing an embedding model or revision may require reanalysis and index rebuilding.
+Integrate Florence-2 first for image descriptions, then MobileCLIP for compatible image and text embeddings. MobileCLIP will embed photos and sampled video frames; its matching text encoder will embed search queries for semantic search across photos and videos. It is not a native video-understanding model: frame sampling and video-level ranking remain separate Fovea responsibilities. Apple Vision is a possible later macOS-specific provider. These are not equivalent models: the configured provider must support the requested capability. Keep model identifiers and revisions explicit. Validate runtime, variant, quality, memory use, latency, and privacy before selecting production defaults; see the [MobileCLIP comparison](MOBILECLIP_COMPARISON.md) for the provisional variant recommendation. Changing an embedding model or revision may require reanalysis and index rebuilding.
 
 The service and inference workers are both Python. Keeping inference separately supervised is a process-isolation decision, not a second-language architecture. The worker communication contract should remain independent of model-specific libraries and types.
 
@@ -94,7 +94,7 @@ Video matches must retain frame timestamps and resolve to their cataloged video.
 - The initial UI is local-only. Remote access requires a separate design for private connectivity, authenticated HTTPS, and authorization.
 - Catalog reads, analysis administration, and index administration need appropriately separate permissions.
 - Logs must not contain private images, tokens, or personal metadata.
-- A local Mac mini M4 with 8 GB RAM is the current target assumption; actual resources and memory limits must be verified.
+- A local Mac mini M4 with 16 GB RAM is the current target; actual resources and memory limits must be verified.
 
 ## Open questions
 
