@@ -3,10 +3,14 @@ import html
 import ipaddress
 import json
 import logging
+import os
+import subprocess
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict
+from threading import Lock
+from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlsplit
 
 from fovea.catalog import CatalogDiscovery, CatalogError
@@ -16,6 +20,16 @@ LOGGER = logging.getLogger("fovea.connection")
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 MAX_FORM_BYTES = 16_384
+MACOS_CATALOG_PICKER_AVAILABLE = sys.platform == "darwin"
+CATALOG_PICKER_LOCK = Lock()
+MACOS_CATALOG_PICKER_SCRIPT = """
+try
+    set catalogFile to choose file with prompt "Choose the digiKam database file (digikam4.db)"
+    return POSIX path of catalogFile
+on error number -128
+    return ""
+end try
+"""
 
 
 def validate_loopback_host(host: str) -> str:
@@ -30,6 +44,17 @@ def validate_loopback_host(host: str) -> str:
     if not address.is_loopback:
         raise ValueError("Fovea settings may only bind to a loopback address.")
     return host
+
+
+def choose_catalog_file() -> Optional[Path]:
+    choice = subprocess.run(
+        ["/usr/bin/osascript", "-e", MACOS_CATALOG_PICKER_SCRIPT],
+        capture_output=True,
+        check=True,
+        timeout=120,
+    )
+    path = os.fsdecode(choice.stdout.removesuffix(b"\n"))
+    return Path(path) if path else None
 
 
 def check_catalog_connection(database_path: Path) -> Dict[str, Any]:
@@ -117,8 +142,43 @@ class SettingsHandler(BaseHTTPRequestHandler):
         except UnicodeDecodeError:
             self.send_error(400, "Invalid form encoding")
             return
+        if form.get("action") == ["choose_catalog"]:
+            self._test_chosen_catalog()
+            return
         database_path = form.get("database_path", [""])[0].strip()
         result = check_catalog_connection(Path(database_path) if database_path else Path())
+        self._send_html(_settings_page(result))
+
+    def _test_chosen_catalog(self) -> None:
+        if not MACOS_CATALOG_PICKER_AVAILABLE:
+            self.send_error(404)
+            return
+
+        address, port = self.server.server_address
+        suffix = f":{port}" if port != 80 else ""
+        host = self.headers.get("Host")
+        # A local page must be the one requesting the native dialog.
+        if host not in {f"{address}{suffix}", f"localhost{suffix}"} or (
+            self.headers.get("Origin") != f"http://{host}"
+        ):
+            self.send_error(403)
+            return
+
+        if not CATALOG_PICKER_LOCK.acquire(blocking=False):
+            self._send_html(_settings_page(picker_error="Another catalog picker is already open."))
+            return
+        try:
+            path = choose_catalog_file()
+        except (OSError, subprocess.SubprocessError):
+            self._send_html(_settings_page(
+                picker_error="The macOS file picker could not complete. "
+                "Try again or enter a path manually."
+            ))
+            return
+        finally:
+            CATALOG_PICKER_LOCK.release()
+
+        result = check_catalog_connection(path) if path is not None else None
         self._send_html(_settings_page(result))
 
     def log_message(self, format_: str, *args: Any) -> None:
@@ -134,9 +194,13 @@ class SettingsHandler(BaseHTTPRequestHandler):
         payload = body.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; "
+            "form-action 'self'; frame-ancestors 'none'",
+        )
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -148,16 +212,21 @@ def create_server(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> FoveaHT
     return FoveaHTTPServer((bind_host, port), SettingsHandler)
 
 
-def _settings_page(result: Dict[str, Any] = None) -> str:
-    status = _status_markup(result)
+def _settings_page(
+    result: Optional[Dict[str, Any]] = None, *, picker_error: Optional[str] = None
+) -> str:
+    status = _status_markup(result) if picker_error is None else f"""
+    <section class="status error" role="alert">
+      <h2>File picker unavailable</h2>
+      <p>{html.escape(picker_error)}</p>
+    </section>"""
     return f"""<!doctype html>
 <!--
 THESIS: A single local diagnostic task, with no dashboard chrome competing with the result.
 OWN-WORLD: paper-white field, charcoal type, cobalt actions, and a narrow amber attention rail.
-STORY: The operator enters a digiKam path, tests it read-only, and understands the
+STORY: The operator chooses a digiKam database, tests it read-only, and understands the
 result immediately.
-FIRST VIEWPORT: A focused settings sheet with the path field, primary test action, and status below.
-FORM: One operational form on a quiet local-tool surface.
+FIRST VIEWPORT: A focused settings sheet with the primary test action and status below.
 -->
 <html lang="en">
 <head>
@@ -222,7 +291,7 @@ FORM: One operational form on a quiet local-tool surface.
       padding: 0.7rem 0.8rem;
       font: inherit;
     }}
-    input:focus-visible, button:focus-visible {{
+    input:focus-visible, button:focus-visible, summary:focus-visible {{
       outline: 3px solid #7db0ff;
       outline-offset: 3px;
     }}
@@ -243,6 +312,12 @@ FORM: One operational form on a quiet local-tool surface.
       cursor: pointer;
     }}
     button:hover {{ background: var(--accent-dark); }}
+    summary {{
+      width: fit-content;
+      color: var(--accent);
+      cursor: pointer;
+    }}
+    details form {{ margin-top: 1rem; }}
     .status {{
       margin-top: 2rem;
       padding-top: 1.35rem;
@@ -284,6 +359,16 @@ FORM: One operational form on a quiet local-tool surface.
       Check whether Fovea can read a digiKam SQLite catalog without changing the
       catalog or any original media.
     </p>
+    {_catalog_form(show_manual=picker_error is not None)}
+    {status}
+  </main>
+</body>
+</html>
+"""
+
+
+def _catalog_form(*, show_manual: bool) -> str:
+    manual = """
     <form method="post" action="/settings">
       <label for="database_path">digiKam database file</label>
       <input
@@ -300,20 +385,28 @@ FORM: One operational form on a quiet local-tool surface.
         The path is used for this request only and is never saved or displayed again.
       </p>
       <button type="submit">Test catalog connection</button>
+    </form>"""
+    if not MACOS_CATALOG_PICKER_AVAILABLE:
+        return manual
+    return f"""
+    <form method="post" action="/settings">
+      <button type="submit" name="action" value="choose_catalog">Choose and test catalog</button>
     </form>
-    {status}
-  </main>
-</body>
-</html>
-"""
+    <p class="help">
+      Choose <code>digikam4.db</code> in the macOS file picker. The file is not uploaded.
+    </p>
+    <details{" open" if show_manual else ""}>
+      <summary>Enter a path manually</summary>
+      {manual}
+    </details>"""
 
 
-def _status_markup(result: Dict[str, Any]) -> str:
+def _status_markup(result: Optional[Dict[str, Any]]) -> str:
     if result is None:
         return """
     <section class="status" aria-live="polite">
       <h2>Ready to test</h2>
-      <p>Submit a local digiKam database path to run a read-only compatibility check.</p>
+      <p>Select a local digiKam database to run a read-only compatibility check.</p>
     </section>"""
 
     if not result["ok"]:

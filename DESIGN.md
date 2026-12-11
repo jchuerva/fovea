@@ -8,12 +8,12 @@
 
 - Warm paper ground with a white working surface and charcoal text.
 - Cobalt for the primary action; amber marks the page edge and local-tool context.
-- System typography, one dominant heading, one input, one action, and one status region.
+- System typography, one dominant heading, one primary action, and one status region.
 - Status stays directly below the form and uses text plus color so failure and success are not color-only.
 
 ### Interaction and states
 
-- Default: ready state with a path input and explicit read-only explanation.
+- Default: ready state with an explicit read-only explanation and a native file picker on macOS, with manual path entry as a fallback.
 - Working: the form submits synchronously to the local service.
 - Success: readable state with schema, catalog version, and safe counts.
 - Failure: categorized message with a concrete next step; the submitted path is never echoed.

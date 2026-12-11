@@ -8,7 +8,7 @@ Fovea is a Python service for read-only media-catalog discovery, with planned AI
 python3 -m fovea.web
 ```
 
-Open `http://127.0.0.1:8000/settings`, enter the local path to `digikam4.db`, and select **Test catalog connection**. The page reports whether Fovea can open the catalog read-only, validate its schema, and run a sample catalog query. Connection-check results are also written as redacted JSON lines in the terminal running the service.
+Open `http://127.0.0.1:8000/settings`. On macOS, click **Choose and test catalog** and select `digikam4.db`. You can also enter its local path manually and click **Test catalog connection**. The page reports whether Fovea can open the catalog read-only, validate its schema, and run a sample catalog query. Connection-check results are also written as redacted JSON lines in the terminal running the service.
 
 Install the package and development tools with:
 
