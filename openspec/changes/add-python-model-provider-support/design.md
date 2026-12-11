@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for motivation. The current repository contains design documents, not an implementation. The design assumes an existing SQLite-based media catalog, a local Mac mini M4 with 8 GB RAM as the initial target, and isolated catalog testing before external writes.
+See `proposal.md` for motivation. The current repository contains design documents, not an implementation. The design assumes an existing SQLite-based media catalog, a local Mac mini M4 with 16 GB RAM as the initial target, and isolated catalog testing before external writes.
 
 ## Goals / Non-Goals
 
@@ -62,7 +62,7 @@ For the initial local version, store configuration and resumable operational job
 
 ## Risks / Trade-offs
 
-- [Python inference can exhaust the target machine's memory] → Bound concurrency and model-process count; measure peak memory on the 8 GB target before setting defaults.
+- [Python inference can exhaust the target machine's memory] → Bound concurrency and model-process count; measure peak memory on the 16 GB target before setting defaults.
 - [A model process can crash or hang] → Supervise it separately, apply timeouts, retain job state, and report failures without taking down the service controls.
 - [Model revisions can make stored results or vectors incompatible] → Persist model revision and capability with every result; detect stale results and require reanalysis or index rebuilding when necessary.
 - [Catalog metadata can be lost or altered by external writes] → Keep writes blocked until isolated safety, lifecycle, concurrency, and restore validation passes.

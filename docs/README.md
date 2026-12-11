@@ -45,6 +45,6 @@ The constraints below are design intent, not evidence that the integration works
 - The native catalog schema is not modified.
 - Persisted embeddings are authoritative inputs to a disposable derived index.
 - A web UI and REST API provide configuration and operations.
-- Integrate Florence-2 first for captions, then MobileCLIP for image/text embeddings and semantic search across photos and sampled video frames. Provider and model selection remain configurable; runtime, variant, quality, and memory use need validation.
+- Integrate Florence-2 first for captions, then MobileCLIP for image/text embeddings and semantic search across photos and sampled video frames. Provider and model selection remain configurable; runtime, variant, quality, and memory use need validation. See the [MobileCLIP comparison](MOBILECLIP_COMPARISON.md).
 - The worker limit, discovery interval, exact job recovery behavior, processed marker, taxonomy, frame sampling, index engine, API payloads, and authentication still need design and validation.
 - Validation against an isolated catalog has **not run**.
