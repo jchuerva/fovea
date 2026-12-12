@@ -10,6 +10,7 @@ PROVIDER_CONFIGURATION_SCHEMA = "fovea-model-providers-v1"
 
 class AnalysisCapability(str, Enum):
     CAPTION = "caption"
+    TAGS = "tags"
     IMAGE_EMBEDDING = "image_embedding"
     TEXT_EMBEDDING = "text_embedding"
 

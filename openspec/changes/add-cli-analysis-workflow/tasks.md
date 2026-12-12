@@ -14,7 +14,7 @@ Validation commands below describe intended checks, not evidence that they ran. 
 
 ## 3. Independent catalog-agnostic inference outputs
 
-- [ ] 3.1 Extend the existing request/result contract and Florence adapter to request caption or tags independently, using one output per supervised request so a later failure cannot discard an earlier result. Preserve the pinned runtime, image decoding, reusable loaded model, provenance, and standalone caption diagnostic. Add focused fake-runtime tests for caption-only/tag-only requests, empty detection results, normalization, independent errors, serialization, and worker recovery; verify no catalog dependencies or namespace prefixes cross into the analyzer.
+- [x] 3.1 Extend the existing request/result contract and Florence adapter to request caption or tags independently, using one output per supervised request so a later failure cannot discard an earlier result. Preserve the pinned runtime, image decoding, reusable loaded model, provenance, and standalone caption diagnostic. Add focused fake-runtime tests for caption-only/tag-only requests, empty detection results, normalization, independent errors, serialization, and worker recovery; verify no catalog dependencies or namespace prefixes cross into the analyzer.
 
 ## 4. Durable reviewable result storage
 

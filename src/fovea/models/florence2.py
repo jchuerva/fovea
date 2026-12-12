@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Mapping, Optional
 
@@ -30,13 +29,6 @@ CAPTION_TASKS = frozenset(
 )
 
 
-@dataclass(frozen=True)
-class RuntimeCaption:
-    text: str
-    tags: list[str]
-    diagnostics: Dict[str, object]
-
-
 def load_rgb_image(source_path: str) -> "Image":
     """Decode Pillow formats, HEIC/HEIF via pillow-heif, and camera RAW via rawpy."""
     from PIL import Image, ImageOps
@@ -65,28 +57,30 @@ class Florence2Runtime:
         self._device = None
         self._dtype = None
 
-    def caption(
+    def generate(
         self,
         source_path: str,
         task_prompt: str,
         *,
         max_new_tokens: int,
         num_beams: int,
-    ) -> RuntimeCaption:
+    ) -> ProviderOutput:
         self._load()
         with load_rgb_image(source_path) as image:
-            caption = self._generate(image, task_prompt, max_new_tokens, num_beams)
-            if not isinstance(caption, str) or not caption.strip():
+            value = self._generate(image, task_prompt, max_new_tokens, num_beams)
+        data: Dict[str, object]
+        if task_prompt == FLORENCE_DETECTION_TASK:
+            data = {"tags": _object_tags(value)}
+        else:
+            if not isinstance(value, str) or not value.strip():
                 raise RuntimeError("Florence-2 returned no caption text")
-            detections = self._generate(image, FLORENCE_DETECTION_TASK, 1024, num_beams)
-        return RuntimeCaption(
-            text=caption.strip(),
-            tags=_object_tags(detections),
+            data = {"caption": value.strip()}
+        return ProviderOutput(
+            data=data,
             diagnostics={
                 "runtime": "transformers",
                 "device": self._device,
                 "task_prompt": task_prompt,
-                "detection_task": FLORENCE_DETECTION_TASK,
                 "max_new_tokens": max_new_tokens,
                 "num_beams": num_beams,
             },
@@ -179,17 +173,17 @@ class Florence2CaptionProvider:
         self._runtime = runtime or Florence2Runtime(selection)
 
     def analyze(self, request: ProviderRequest) -> ProviderOutput:
-        if request.capability is not AnalysisCapability.CAPTION:
-            raise ValueError("Florence-2 caption provider only supports captions")
+        if request.capability not in {AnalysisCapability.CAPTION, AnalysisCapability.TAGS}:
+            raise ValueError("Florence-2 supports only photo captions and object tags")
         if not request.source_path:
-            raise ValueError("Florence-2 caption requests require a local source path")
-        task_prompt = str(
-            request.options.get("task_prompt", FLORENCE_CAPTION_TASK)
-        )
-        if task_prompt not in CAPTION_TASKS:
-            raise ValueError(f"Unsupported Florence-2 caption task '{task_prompt}'")
+            raise ValueError("Florence-2 requires a local source path")
+        tagging = request.capability is AnalysisCapability.TAGS
+        default_task = FLORENCE_DETECTION_TASK if tagging else FLORENCE_CAPTION_TASK
+        task_prompt = str(request.options.get("task_prompt", default_task))
+        if task_prompt not in ({FLORENCE_DETECTION_TASK} if tagging else CAPTION_TASKS):
+            raise ValueError(f"Unsupported Florence-2 task '{task_prompt}' for the output")
         max_new_tokens = _bounded_integer(
-            request.options.get("max_new_tokens", 256),
+            request.options.get("max_new_tokens", 1024 if tagging else 256),
             name="max_new_tokens",
             minimum=1,
             maximum=1024,
@@ -200,18 +194,16 @@ class Florence2CaptionProvider:
             minimum=1,
             maximum=3,
         )
-        runtime_caption = self._runtime.caption(
+        output = self._runtime.generate(
             str(Path(request.source_path)),
             task_prompt,
             max_new_tokens=max_new_tokens,
             num_beams=num_beams,
         )
-        if not runtime_caption.text.strip():
-            raise RuntimeError("Florence-2 returned an empty caption")
         return ProviderOutput(
-            data={"caption": runtime_caption.text.strip(), "tags": runtime_caption.tags},
+            data=output.data,
             diagnostics={
-                **runtime_caption.diagnostics,
+                **output.diagnostics,
                 "model_id": self.selection.model_id,
                 "model_revision": self.selection.revision,
             },
@@ -221,7 +213,7 @@ class Florence2CaptionProvider:
 def register_florence_provider(registry: ProviderRegistry) -> None:
     registry.register(
         FLORENCE_PROVIDER_ID,
-        {AnalysisCapability.CAPTION},
+        {AnalysisCapability.CAPTION, AnalysisCapability.TAGS},
         Florence2CaptionProvider,
     )
 

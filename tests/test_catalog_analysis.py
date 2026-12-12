@@ -160,7 +160,9 @@ def test_existing_caption_is_skipped_unless_replacement_is_selected(
     worker.__enter__.return_value = worker
     selection = next(iter(enabled_caption_configuration.assignments.values()))
     worker.analyze.side_effect = lambda request: AnalysisResult.from_provider(
-        request, selection, ProviderOutput({"caption": "New caption", "tags": ["person"]}),
+        request, selection, ProviderOutput({"caption": "New caption"}
+                                          if request.capability.value == "caption"
+                                          else {"tags": ["person"]}),
         datetime.now(timezone.utc),
     )
     monkeypatch.setattr(analysis, "SupervisedInferenceWorker", lambda *args, **kwargs: worker)
@@ -173,7 +175,7 @@ def test_existing_caption_is_skipped_unless_replacement_is_selected(
         "provider_configuration": enabled_caption_configuration.to_dict(),
     })
     analysis.run_catalog(job_path)
-    assert worker.analyze.call_count == int(overwrite_existing)
+    assert worker.analyze.call_count == 2 * int(overwrite_existing)
     details = json.loads((tmp_path / "image-10.json").read_text())
     assert details["status"] == ("written" if overwrite_existing else "skipped")
     assert details["file_name"] == "morning.jpg"
@@ -210,7 +212,9 @@ def test_catalog_run_backs_up_and_saves_only_empty_captions(
                 )
             return AnalysisResult.from_provider(
                 request, self.selection,
-                ProviderOutput(data={"caption": "A test scene.", "tags": ["bicycle"]}),
+                ProviderOutput(data={"caption": "A test scene."}
+                               if request.capability.value == "caption"
+                               else {"tags": ["bicycle"]}),
                 datetime.now(timezone.utc),
             )
 

@@ -147,7 +147,13 @@ def run_catalog(job_path: Path) -> None:
                     if _caption_request(source).source_fingerprint != request.source_fingerprint:
                         raise ValueError("A source photo changed during analysis.")
                     caption = result.data.get("caption")
-                    tags = result.data.get("tags", [])
+                    detection = worker.analyze(replace(
+                        request, request_id=uuid.uuid4().hex,
+                        capability=AnalysisCapability.TAGS, options={},
+                    ))
+                    tags = detection.data.get("tags")
+                    if _caption_request(source).source_fingerprint != request.source_fingerprint:
+                        raise ValueError("A source photo changed during analysis.")
                     if not isinstance(caption, str) or not caption.strip():
                         raise ValueError("The provider returned no caption.")
                     if not isinstance(tags, (list, tuple)):
@@ -160,6 +166,7 @@ def run_catalog(job_path: Path) -> None:
                     )
                     save_json(job_path.parent / f"image-{image_id}.json", {
                         **result.to_dict(), **details,
+                        "data": {"caption": caption, "tags": tags},
                         "status": "written" if written else "skipped",
                     })
                     if written:

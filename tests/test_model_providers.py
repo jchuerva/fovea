@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, Mock
 
@@ -24,7 +25,6 @@ from fovea.models import (
     ProviderSelection,
     SupervisedInferenceWorker,
 )
-from fovea.models.florence2 import RuntimeCaption
 
 
 class FakeProvider:
@@ -51,7 +51,7 @@ class FakeFlorenceRuntime:
     def __init__(self):
         self.calls = []
 
-    def caption(
+    def generate(
         self,
         source_path,
         task_prompt,
@@ -67,9 +67,8 @@ class FakeFlorenceRuntime:
                 "num_beams": num_beams,
             }
         )
-        return RuntimeCaption(
-            text="A person standing beside a bicycle.",
-            tags=["person", "bicycle"],
+        return ProviderOutput(
+            data={"caption": "A person standing beside a bicycle."},
             diagnostics={"runtime": "fake", "device": "test"},
         )
 
@@ -196,7 +195,7 @@ def test_florence_adapter_maps_caption_request_without_model_download():
         }
     ]
     assert output.data["caption"] == "A person standing beside a bicycle."
-    assert output.data["tags"] == ["person", "bicycle"]
+    assert "tags" not in output.data
     assert output.diagnostics["model_revision"] == "explicit-model-revision"
 
 
@@ -204,7 +203,7 @@ def test_florence_adapter_maps_caption_request_without_model_download():
     ([" Car ", "car", "Traffic  Light", "", "scene/road", ".."], ["car", "traffic light"]),
     ([], []),
 ])
-def test_florence_runs_caption_and_object_detection_on_the_same_photo(
+def test_florence_routes_independent_caption_and_tag_requests(
     monkeypatch, labels, expected_tags,
 ):
     runtime = florence2.Florence2Runtime(
@@ -225,14 +224,21 @@ def test_florence_runs_caption_and_object_detection_on_the_same_photo(
 
     run_task = Mock(side_effect=generate)
     monkeypatch.setattr(runtime, "_generate", run_task)
-    result = runtime.caption(
-        "/isolated/photo.jpg", FLORENCE_CAPTION_TASK, max_new_tokens=256, num_beams=3,
-    )
-
+    provider = Florence2CaptionProvider(runtime.selection, runtime=runtime)
+    request = replace(provider_request("photo"), source_path="/isolated/photo.jpg")
+    result = provider.analyze(replace(request, capability=AnalysisCapability.TAGS))
     load_image.assert_called_once_with("/isolated/photo.jpg")
-    assert [call.args[1] for call in run_task.call_args_list] == [FLORENCE_CAPTION_TASK, "<OD>"]
-    assert result.text == "A car passing a traffic light."
-    assert result.tags == expected_tags
+    run_task.assert_called_once_with(image, "<OD>", 1024, 3)
+    assert result.data == {"tags": expected_tags}
+    assert provider.analyze(request).data == {"caption": "A car passing a traffic light."}
+    assert run_task.call_args.args[1] == FLORENCE_CAPTION_TASK
+    assert ProviderRequest.from_dict(replace(
+        request, capability=AnalysisCapability.TAGS,
+    ).to_dict()).capability is AnalysisCapability.TAGS
+    run_task.side_effect = RuntimeError("detection failed")
+    with pytest.raises(RuntimeError, match="detection failed"):
+        provider.analyze(replace(request, capability=AnalysisCapability.TAGS))
+    assert result.data == {"tags": expected_tags}
 
 
 def test_analysis_result_round_trip_preserves_provenance():
