@@ -1,5 +1,10 @@
 # Design
 
+> Historical design: [add-cli-analysis-workflow](../add-cli-analysis-workflow/design.md)
+> replaces the web controls and JSON toggle state with a single-model YAML CLI,
+> reviewable local results, and safe application. Its photo-workflow persistence
+> rules supersede the catalog-only provenance proposal below.
+
 ## Context
 
 See `proposal.md` for motivation. The repository now contains read-only catalog settings, the provider contract, a supervised inference worker, and the Florence-2 caption trial. The design assumes an existing SQLite-based media catalog, a local Mac mini M4 with 8 GB RAM as the initial target, and isolated catalog testing before external writes.

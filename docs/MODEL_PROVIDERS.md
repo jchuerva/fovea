@@ -5,31 +5,28 @@ tags. MobileCLIP is planned but is not available in Fovea yet.
 
 ## Use Florence
 
-1. Select and test the digiKam catalog, then enable **Florence analysis**.
-2. Select the albums to analyze. Subalbums must be selected separately.
-3. Close digiKam and click **Run analysis**. Fovea installs the required runtime
-   and downloads the pinned model automatically. Photos remain on your machine.
+The [planned CLI workflow](../README.md) replaces Settings with `settings.yaml`:
+select a readable catalog, enable Florence, and choose independent caption/tag
+policies. Use `analyze` for reviewable suggestions, `apply` for approved results,
+or `run` for the complete automatic flow. Close digiKam before applying.
 
-The optional **Replace existing default captions and Florence tags** setting
-reanalyzes photos that already have a caption. It replaces only the `x-default`
-caption and Florence tags; other-language captions, titles, manual tags, and
-other providers' tags are preserved. Without this option, photos with any
-existing caption are skipped, including for tagging.
+Fovea prepares the locked runtime and downloads the pinned model only when
+inference is needed. Apply does not need Florence installed. Photos remain on
+your machine.
 
-## Catalog changes and run records
+## Independent outputs
 
-- Captions are saved in digiKam's `ImageComments` table as the default comment.
-- Florence's object-detection task supplies labels for tags such as
-  `florence/car`. Fovea saves the labels, not bounding boxes.
-- Before writing, Fovea backs up the catalog. Original photos are never changed.
-- `.fovea/provider-settings.json` stores the enabled-provider choices.
-  Existing choices from `~/.local/share/fovea/provider-settings.json` are
-  copied on first use; older run records are left in place.
-- `.fovea/runs/` stores each run's backup and per-photo JSON record. Records
-  identify the photo, album, collection, source path, status, and failure
-  details. They can contain private paths, so keep them local.
+- `<MORE_DETAILED_CAPTION>` generates a caption.
+- `<OD>` generates normalized, deduplicated object labels. Bounding boxes are
+  not stored. A successful empty label list is valid.
+- The new analyzer runs only requested tasks and retains each successful output
+  independently if another task fails.
+- HEIC/HEIF decoding uses Pillow with `pillow-heif`; supported RAW formats use
+  `rawpy` before RGB conversion.
 
-The repository's `.gitignore` excludes `.fovea/`.
+The analyzer returns plain labels such as `car`. The catalog adapter owns
+`florence/car`, preservation rules, approvals, and completion markers. See
+[Storage and recovery](STORAGE.md) for private per-photo records and write retry.
 
 ## Pinned model
 
@@ -41,9 +38,7 @@ Before changing the default, compare it with
 [Florence-2-base-PromptGen-v2.0](https://huggingface.co/MiaoshouAI/Florence-2-base-PromptGen-v2.0)
 on the same photos. Compare caption and tag quality, latency, and peak memory.
 
-The settings workflow is the normal way to run Florence. For an optional
-single-photo diagnostic, install [uv](https://docs.astral.sh/uv/getting-started/installation/)
-and run:
+The existing single-photo diagnostic remains available:
 
 ```bash
 uv run --locked --extra florence fovea-caption --photo /path/to/test-photo.jpg

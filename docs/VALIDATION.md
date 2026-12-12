@@ -1,6 +1,9 @@
 # Fovea validation plan
 
-This is a proof plan for the design contracts. Automated fixtures and isolated smoke evidence do not prove production acceptance; record reproducible evidence for each gate.
+The [CLI workflow](../openspec/changes/add-cli-analysis-workflow/proposal.md)
+is specified but not implemented yet. Its checks below are **NOT RUN**.
+Historical model smoke evidence is retained separately and does not validate
+the new selection, review, or recovery behavior.
 
 ## Safety rules
 
@@ -12,74 +15,62 @@ This is a proof plan for the design contracts. Automated fixtures and isolated s
 - Close the catalog application before file-level backups; use the SQLite backup API for live backups.
 - Mark every unexecuted check as `NOT RUN`.
 
-## Validation gates
+## CLI validation gates
 
 | Gate | Acceptance evidence |
 |---|---|
-| Native schema | Record the exact catalog version, table/trigger/index definitions, and a passing baseline `integrity_check`. No schema change is observed. |
-| Catalog reads | Resolve paths, types, tags, ratings, comments, relations, and groups with real isolated fixtures. |
-| External writes | Add namespaced Fovea records without losing manual tags, comments, ratings, captions, or unrelated properties. |
-| Property persistence | Values survive service restart, catalog rescan, maintenance, and upgrade behavior selected for the POC. |
-| Identity lifecycle | Rename, move, copy, delete/reimport, paired-source handling, and native ID changes have documented reconciliation behavior. |
-| Concurrent access | A catalog application and external Fovea writes do not corrupt data, lose updates, or cause unbounded locks. |
-| Payload size | Measure representative 10 KB, 100 KB, 1 MB, and 10 MB property payloads for storage and latency behavior. |
-| Derived index | Deterministic vectors can be stored, indexed, searched, deleted, and rebuilt to equivalent results without original media or inference. |
-| Incremental index updates | Changes, deletions, and an interrupted rebuild recover without stale results or a corrupt final index. |
-| Model provider | Validate Florence-2 captions first, then MobileCLIP image/text embeddings. Record quality, latency, peak RAM, failure modes, cost, privacy behavior, and model/version provenance using representative isolated inputs. |
-| Provider configuration | Select providers independently by capability; reject unsupported capabilities and record the selected model revision with each result. |
-| Semantic photo/video search | Verify MobileCLIP text queries match compatible photo and sampled-video-frame embeddings, reject incompatible embedding spaces, and return cataloged media references with matched-frame timestamps for videos. Record retrieval quality and validate sampling, video ranking, and index recovery on isolated photos and videos. |
-| Python runtime and isolation | Verify supported Python/runtime versions, reproducible environment setup, and that an inference-worker failure does not take down the API or operator controls. |
-| Worker limits | Measure peak memory and throughput at configured concurrency; increasing workers must not unintentionally load multiple model copies beyond the verified memory budget. |
-| Discovery and controls | Verify configured catalog folders and scan intervals, and exercise pause, resume, skip, and stop without losing or duplicating job state. |
-| Operator UI | Verify database/folder configuration, worker controls, error redaction, and accurate summaries across restart and recovery. |
-| Processed marker | Verify the marker identifies media type, provider/model revision, and analysis time; changed sources or model revisions are detected as stale. Confirm that user tags and other manual metadata are preserved. |
-| Backup and restore | A consistent backup restores catalog records and permits a complete index rebuild. Original file hashes remain unchanged. |
-| REST contract | Bounded requests, typed filters, stable media references, authorization, errors, job status, and sensitive-data logging are tested. |
+| Configuration | Defaults, YAML, and explicit CLI precedence; unchanged YAML; invalid fields/types, models, paths, and album selections fail before setup. |
+| Selection and reads | Whole-catalog and exact-album selection; non-photo/unindexed exclusions; no unnecessary source resolution or inference; unchanged catalog/original hashes for analyze. |
+| Independent generation | Caption-only and tag-only requests, zero labels, partial failure, HEIC/RAW decoding, model reuse, and worker crash/timeout recovery. |
+| Review files | Durable writes, null versus empty approvals, original suggestions retained, malformed records reported, compatible pending reuse, and no automatic approval of older review work. |
+| Native writes | Default-caption and Florence-tag boundaries, legacy namespace handling, atomic markers, preserved unrelated metadata, and no schema changes. |
+| Conflict detection | Changed source, catalog identity, manual caption, or targeted tags block stale application; unrelated metadata changes are preserved. |
+| Crash recovery | Stop after preparation, after catalog commit, and before local receipt; replay does not overwrite newer metadata or repeat successful inference. |
+| Locks and storage failures | Single Fovea writer, bounded SQLite lock retry, failed backups/JSON writes, and persistent write failure stopping automatic generation. |
+| Command integration | Analyze never writes the catalog; apply never imports/loads the model; run uses the shared stages; progress and exit status distinguish failure stages. |
+| Backup and restore | Unique consistent application-session backups pass integrity checks and restore the disposable catalog; original media remains unchanged. |
 
-Test storage and index behavior at representative scales of 1,000, 10,000, and 100,000 items, with 500,000 optional. Synthetic results are performance evidence only, not proof of production behavior.
-
-## Read-only catalog discovery
-
-Run the implemented discovery and settings checks with:
+Each implementation step adds its focused tests. When test execution is
+authorized, use the smallest relevant selectors first; after integration:
 
 ```bash
-uv run --locked pytest -q tests/test_reader.py tests/test_discovery.py tests/test_web.py
+uv run --locked pytest -q
+python3 scripts/lint.py
+openspec validate add-cli-analysis-workflow --strict
 ```
 
-Expected evidence:
+Fixture results do not prove compatibility with every digiKam version.
+Use fake providers for automated workflow tests; model downloads and private
+catalogs are not test prerequisites.
 
-- The catalog connection opens with SQLite `mode=ro` and rejects an attempted write.
-- Unsupported schema fields fail with a typed error before discovery returns results.
-- Only cataloged photos from the selected album subtree are returned; unindexed and non-photo media are excluded.
-- Missing, traversal, directory, and symlink-escape sources are reported without raw paths.
-- Catalog database and original-media hashes are unchanged after discovery and `/settings` checks.
-- `/settings` is reachable only through a loopback host and reports success or a stable error category.
-- Each connection check emits one JSON log record without the submitted database or media paths.
+## Manual CLI checklist
 
-These fixture tests prove the read-only contract against the documented synthetic digiKam schema. They do not prove compatibility with a real catalog. For that final check, start `uv run --locked --no-dev fovea`, select the real local database at `/settings`, and record the visible result and redacted terminal event without committing the private path or database.
+After implementation, use a disposable catalog with JPEG, HEIC, and RAW samples:
 
-## Florence-2 caption trial
+1. Configure one exact album, enable Florence, and analyze. Check progress,
+   per-photo identification, independent outputs, and unchanged catalog/media.
+2. Edit only approved tags in one record. Apply its run and confirm that the
+   unapproved caption stays unchanged.
+3. Approve a caption and an empty tag list. Verify independent markers and
+   no repeated missing-tag inference.
+4. Exercise missing, off, and replace independently. Preserve translated
+   captions, titles, manual tags, and other photos.
+5. Omit albums for a whole-catalog run; reject empty/invalid selections.
+6. Hold a write lock, attempt application, release it, and retry. Confirm saved
+   outputs survive and Florence is not rerun.
+7. Change a targeted caption or source after analysis. Confirm a visible
+   conflict rather than an overwrite.
+8. Check the consistent backup and restore it to a separate disposable path.
+   Record integrity results and unchanged original-file hashes.
 
-### Settings workflow
+Interrupted-commit cases require controlled fault injection in fixture tests;
+do not kill a process against a real working catalog to simulate them.
 
-Run the provider configuration, Settings, and write-safety fixture checks:
+## Historical Florence-2 evidence
 
-```bash
-uv run --locked pytest -q tests/test_provider_settings.py tests/test_web.py tests/test_catalog_analysis.py
-```
+### Earlier Settings workflow
 
-On an isolated disposable digiKam catalog, test its connection, enable
-Florence, select one album without its subalbums, close digiKam, confirm catalog
-writes, and click Run. Verify only the selected album is processed, the progress
-bar reaches the total, and the OK, failed, and skipped counts agree. Check the
-pre-write backup, filled empty captions and `florence/…` object tags after
-reopening digiKam, unchanged manual descriptions/tags, and unchanged
-original-media hashes. Verify unresolved selected collections require a local
-folder and provider choices survive a service restart. Verify the optional
-replacement mode updates only `x-default` captions and Florence tags, and that
-private records under Git-ignored `.fovea/runs/` identify each photo and album.
-
-A synthetic one-photo catalog completed the Settings Run workflow using the
+Before the CLI redesign, a synthetic one-photo catalog completed the Settings Run workflow using the
 pinned Florence model. Its caption was saved, the pre-write backup passed
 `integrity_check`, and the original image still matched the analyzed SHA-256.
 Reopening/rescanning a real digiKam catalog remains **NOT RUN**.
@@ -114,9 +105,9 @@ request; that safety limit is not a measured production concurrency default.
 
 ## Blocking conditions
 
-- Routine property loss or unsafe external writes block the proposed catalog-write model.
-- An index that requires original media or inference to rebuild blocks the derived-index design.
-- A visible processed tag without reliable model and source provenance must not be accepted as the sole evidence that analysis is current.
+- Lost review results, unsafe writes, or overwritten newer metadata block application.
+- A visible application marker is not proof that a result is current for a source/model.
+- JSON or backup failures must not be hidden behind a successful application report.
 - Worker concurrency that exceeds the verified memory budget blocks production use.
 - Lost manual metadata, corrupt catalogs, unbounded locks, or inability to restore from a consistent backup block production use.
 - A model that does not meet the verified memory, privacy, cost, or quality target must not be selected for production.

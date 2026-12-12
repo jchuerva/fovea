@@ -1,5 +1,10 @@
 # Tasks
 
+> Historical checklist: continue new implementation in
+> [add-cli-analysis-workflow](../add-cli-analysis-workflow/tasks.md).
+> Unchecked web/setup tasks below are superseded, not completed. Existing
+> checkboxes and model-performance validation gaps are preserved as history.
+
 This change implements Florence-2 captions first. MobileCLIP image/text embeddings are the next model integration in a separate change, followed by semantic search across photos and sampled video frames; do not add those implementations to this checklist.
 
 ## 1. Provider contract and provenance

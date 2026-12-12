@@ -1,5 +1,10 @@
 # Design
 
+> Historical design: [add-cli-analysis-workflow](../add-cli-analysis-workflow/design.md)
+> supersedes the web interface and subtree-based operator selection below.
+> Its CLI retains the reader, catalog-only discovery, and source-safety
+> boundaries established here.
+
 ## Context
 
 See `proposal.md` for the motivation and `specs/catalog-discovery/spec.md` for the behavior contract. The repository currently has documentation but no Python package, application entry point, dependency manifest, or catalog fixture. digiKam catalog access must use its native SQLite schema without adding tables, triggers, indexes, or Fovea records.

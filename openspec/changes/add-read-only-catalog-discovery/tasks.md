@@ -1,5 +1,10 @@
 # Tasks
 
+> Completed historical checklist. The
+> [CLI follow-on](../add-cli-analysis-workflow/tasks.md) replaces the web-facing
+> work and operator subtree selection; it does not invalidate the completion
+> evidence recorded by these unchanged checkboxes.
+
 ## 1. Python project scaffolding
 
 - [x] 1.1 Add a conventional `pyproject.toml` and the `fovea.catalog` package skeleton, then verify the package imports and `python -m pytest` starts successfully

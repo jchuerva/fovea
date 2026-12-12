@@ -1,5 +1,10 @@
 # Spec Delta
 
+> Historical contract: [add-cli-analysis-workflow](../../../add-cli-analysis-workflow/proposal.md)
+> supersedes settings-page setup, JSON provider state, and multi-capability
+> operator configuration for the initial photo workflow. This delta remains
+> the record of the earlier scope, not a requirement to retain the web UI.
+
 ## Purpose
 
 Lets operators select and replace local vision-model providers by capability while keeping Fovea's analysis results traceable to the model and source that produced them.

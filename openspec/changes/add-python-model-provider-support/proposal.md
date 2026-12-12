@@ -1,5 +1,10 @@
 # Proposal
 
+> Historical scope: [add-cli-analysis-workflow](../add-cli-analysis-workflow/proposal.md)
+> supersedes this change's web setup, JSON provider toggles, and initial
+> capability-specific operator configuration. The original proposal is retained
+> below; model integration and isolation remain reusable.
+
 ## Why
 
 Fovea needs to integrate with local vision models whose strongest runtimes are Python/PyTorch or native Apple frameworks. Keeping the service and model integrations in one language avoids a second application stack while preserving the ability to replace models as requirements evolve.
