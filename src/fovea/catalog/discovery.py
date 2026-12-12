@@ -1,7 +1,7 @@
 import hashlib
 import sqlite3
 from pathlib import Path, PurePosixPath
-from typing import Dict, List, Mapping, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from fovea.catalog.errors import CatalogError, CatalogErrorCode
 from fovea.catalog.models import (
@@ -26,13 +26,25 @@ class SqliteCatalogDiscovery:
     def discover(self) -> DiscoveryBatch:
         return self.discover_resolved().public
 
-    def discover_resolved(self) -> ResolvedDiscovery:
+    def discover_resolved(
+        self, *, album_ids: Optional[Sequence[int]] = None,
+    ) -> ResolvedDiscovery:
         with catalog_connection(self.config.database_path) as connection:
             self.reader.validate_schema(connection)
             albums = _load_albums(connection)
-            selected_album_ids = _validate_scopes(albums, self.config)
-            allowed_roots = _validate_roots(connection, self.config, albums, selected_album_ids)
-            rows = _load_photos(connection, selected_album_ids)
+            if album_ids is None:
+                selected_album_ids = _validate_scopes(albums, self.config)
+            else:
+                selected = set(album_ids)
+                if not selected.issubset(albums.values()):
+                    raise CatalogError(
+                        CatalogErrorCode.INVALID_SCOPE,
+                        "A selected album is no longer in this catalog.",
+                        "Test the catalog again and select its albums.",
+                    )
+                selected_album_ids = tuple(sorted(selected))
+            allowed_roots = _validate_roots(self.config, albums, selected_album_ids)
+            rows = load_album_photos(connection, selected_album_ids)
 
         photos: List[DiscoveredPhoto] = []
         resolved_media: List[ResolvedMedia] = []
@@ -61,7 +73,9 @@ class SqliteCatalogDiscovery:
                 source_fingerprint=row["unique_hash"],
             )
             photos.append(photo)
-            resolved_media.append(ResolvedMedia(reference=reference, source_path=resolved))
+            resolved_media.append(ResolvedMedia(
+                reference=reference, source_path=resolved, image_id=row["image_id"],
+            ))
 
         return ResolvedDiscovery(
             public=DiscoveryBatch(schema=SCHEMA_NAME, photos=tuple(photos), issues=tuple(issues)),
@@ -102,7 +116,6 @@ def _validate_scopes(
 
 
 def _validate_roots(
-    connection: sqlite3.Connection,
     config: CatalogConfig,
     albums: Mapping[Tuple[int, str], int],
     selected_album_ids: Sequence[int],
@@ -110,12 +123,11 @@ def _validate_roots(
     if not selected_album_ids:
         return {}
 
-    placeholders = ", ".join("?" for _ in selected_album_ids)
-    rows = connection.execute(
-        f"SELECT id, albumRoot FROM Albums WHERE id IN ({placeholders})",
-        tuple(selected_album_ids),
-    ).fetchall()
-    needed_roots = {row["albumRoot"] for row in rows}
+    selected_ids = set(selected_album_ids)
+    needed_roots = {
+        root_id for (root_id, _), album_id in albums.items()
+        if album_id in selected_ids
+    }
     missing_roots = needed_roots.difference(config.album_root_paths)
     if missing_roots:
         raise CatalogError(
@@ -145,16 +157,22 @@ def _validate_roots(
     return allowed
 
 
-def _load_photos(
+def load_album_photos(
     connection: sqlite3.Connection,
     selected_album_ids: Sequence[int],
 ) -> List[sqlite3.Row]:
     if not selected_album_ids:
         return []
+    if len(selected_album_ids) > 500:
+        rows = []
+        for offset in range(0, len(selected_album_ids), 500):
+            rows.extend(load_album_photos(connection, selected_album_ids[offset:offset + 500]))
+        return sorted(rows, key=lambda row: row["image_id"])
     placeholders = ", ".join("?" for _ in selected_album_ids)
     query = f"""
         SELECT
             i.id AS image_id,
+            i.album AS album_id,
             i.name AS name,
             i.uniqueHash AS unique_hash,
             a.albumRoot AS album_root,
