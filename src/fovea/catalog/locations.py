@@ -3,7 +3,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Collection, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
@@ -25,7 +25,7 @@ class CatalogAlbum:
 
 
 def catalog_locations(
-    database_path: Path,
+    database_path: Path, *, root_ids: Optional[Collection[int]] = None,
 ) -> Tuple[Tuple[CollectionLocation, ...], Tuple[CatalogAlbum, ...]]:
     with catalog_connection(database_path) as connection:
         CatalogReader.validate_schema(connection)
@@ -46,7 +46,7 @@ def catalog_locations(
         tuple(CollectionLocation(
             row["id"], str(row["label"] or row["id"]),
             _collection_path(row["identifier"], row["specificPath"]),
-        ) for row in roots),
+        ) for row in roots if root_ids is None or row["id"] in root_ids),
         tuple(CatalogAlbum(row["id"], row["albumRoot"], row["relativePath"]) for row in albums),
     )
 

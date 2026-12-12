@@ -96,28 +96,7 @@ def _assign_provider_tags(
         raise ValueError("Provider tag names must use a provider and a list of tag segments.")
     if any(not valid_segment(tag) for tag in tags):
         raise ValueError("Provider tags must be non-empty single hierarchy segments.")
-    for table, required in (
-        ("Tags", {"id", "pid", "name"}),
-        ("ImageTags", {"imageid", "tagid"}),
-        ("TagsTree", {"id", "pid"}),
-    ):
-        columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
-        if not required.issubset(columns):
-            raise ValueError("The catalog does not support native hierarchical tag writes.")
-    if connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='insert_tagstree'"
-    ).fetchone() is None:
-        raise ValueError("The catalog has no supported tag hierarchy trigger.")
-
-    def tag_id(parent, name):
-        row = connection.execute(
-            "SELECT id FROM Tags WHERE pid = ? AND name = ?", (parent, name),
-        ).fetchone()
-        if row is not None:
-            return row[0]
-        cursor = connection.execute("INSERT INTO Tags (pid, name) VALUES (?, ?)", (parent, name))
-        return cursor.lastrowid
-
+    validate_tag_schema(connection)
     namespace = "florence" if provider.strip() == "florence-2" else provider.strip()
     if replace_existing:
         legacy_namespace = "florence-2" if namespace == "florence" else namespace
@@ -131,17 +110,46 @@ def _assign_provider_tags(
                 "(tagid = ? OR tagid IN (SELECT id FROM TagsTree WHERE pid = ?))",
                 (image_id, parent_id, parent_id),
             )
-    if not tags:
-        return
-    parent = tag_id(0, namespace)
     for name in dict.fromkeys(tag.strip() for tag in tags):
-        child = tag_id(parent, name)
-        if connection.execute(
-            "SELECT 1 FROM ImageTags WHERE imageid = ? AND tagid = ?", (image_id, child),
-        ).fetchone() is None:
-            connection.execute(
-                "INSERT INTO ImageTags (imageid, tagid) VALUES (?, ?)", (image_id, child),
+        assign_tag_path(connection, image_id, (namespace, name))
+
+
+def validate_tag_schema(connection: sqlite3.Connection) -> None:
+    for table, required in (
+        ("Tags", {"id", "pid", "name"}),
+        ("ImageTags", {"imageid", "tagid"}),
+        ("TagsTree", {"id", "pid"}),
+    ):
+        columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+        if not required.issubset(columns):
+            raise ValueError("The catalog does not support native hierarchical tag writes.")
+    if connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='insert_tagstree'"
+    ).fetchone() is None:
+        raise ValueError("The catalog has no supported tag hierarchy trigger.")
+
+
+def assign_tag_path(
+    connection: sqlite3.Connection, image_id: int, segments: Sequence[str],
+) -> None:
+    parent = 0
+    for name in segments:
+        row = connection.execute(
+            "SELECT id FROM Tags WHERE pid = ? AND name = ?", (parent, name),
+        ).fetchone()
+        if row is not None:
+            parent = row[0]
+        else:
+            cursor = connection.execute(
+                "INSERT INTO Tags (pid, name) VALUES (?, ?)", (parent, name),
             )
+            parent = cursor.lastrowid
+    if connection.execute(
+        "SELECT 1 FROM ImageTags WHERE imageid=? AND tagid=?", (image_id, parent),
+    ).fetchone() is None:
+        connection.execute(
+            "INSERT INTO ImageTags (imageid, tagid) VALUES (?, ?)", (image_id, parent),
+        )
 
 
 def backup_catalog(database_path: Path, backup_path: Path) -> None:
@@ -157,5 +165,7 @@ def backup_catalog(database_path: Path, backup_path: Path) -> None:
         destination = sqlite3.connect(backup_path)
         try:
             source.backup(destination, pages=256, progress=check_timeout)
+            if destination.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise ValueError("The catalog backup failed its integrity check.")
         finally:
             destination.close()

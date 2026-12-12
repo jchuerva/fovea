@@ -22,7 +22,7 @@ Validation commands below describe intended checks, not evidence that they ran. 
 
 ## 5. Catalog selection and safe independent application
 
-- [ ] 5.1 Replace per-photo caption checks and eager source discovery with batched output eligibility and pending-only source resolution. Implement whole-catalog/exact-album selection, source and relevant-metadata preconditions, independent native writes, separate applied markers, verified per-application backups, bounded lock retry, and before/after-state crash recovery. Add focused disposable-catalog tests for all output policies, manual/translated caption protection, additive missing tags, legacy Florence replacement, zero-label markers, rollback, stale sources, concurrent metadata edits, ambiguous commits, and preservation of unrelated metadata and original-file hashes; verify no schema additions or inference inside transactions.
+- [x] 5.1 Replace per-photo caption checks and eager source discovery with batched output eligibility and pending-only source resolution. Implement whole-catalog/exact-album selection, source and relevant-metadata preconditions, independent native writes, separate applied markers, verified per-application backups, bounded lock retry, and before/after-state crash recovery. Add focused disposable-catalog tests for all output policies, manual/translated caption protection, additive missing tags, legacy Florence replacement, zero-label markers, rollback, stale sources, concurrent metadata edits, ambiguous commits, and preservation of unrelated metadata and original-file hashes; verify no schema additions or inference inside transactions.
 
 ## 6. Shared analyze, apply, and run coordination
 
