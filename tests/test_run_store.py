@@ -37,14 +37,16 @@ def test_pending_lookup_preserves_approvals_and_ignores_legacy(tmp_path):
         "source_fingerprint": "sha256:" + "a" * 64,
     }
     record = new_record(photo, {"tags": "missing"})
-    record["outputs"]["tags"]["before"] = {}
+    record["outputs"]["tags"]["before"] = {"marker": False, "paths": []}
     record["generated"]["tags"] = ["car"]
     path = directory / "image-3.json"
     save_json(path, record)
     key = pending_key(photo, "tags", "missing")
     assert store.pending(target, model)[key][0][1]["approved"]["tags"] is None
     record["approved"]["tags"] = []
-    record["outputs"]["tags"]["prepared"] = {"value": ["car"], "after": {}}
+    record["outputs"]["tags"]["prepared"] = {
+        "value": ["car"], "after": {"marker": True, "paths": [["florence", "car"]]},
+    }
     save_json(path, record)
     restored = store.pending(target, model)[key][0][1]
     assert restored["approved"]["tags"] == []
@@ -54,6 +56,11 @@ def test_pending_lookup_preserves_approvals_and_ignores_legacy(tmp_path):
     record["approved"]["tags"] = "car"
     save_json(path, record)
     with pytest.raises(ValueError, match="image-3.json"):
+        load_record(path)
+    record["approved"]["tags"] = []
+    record["outputs"]["tags"]["before"]["paths"] = "not a snapshot"
+    save_json(path, record)
+    with pytest.raises(ValueError, match="preconditions"):
         load_record(path)
 
 

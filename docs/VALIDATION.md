@@ -1,9 +1,9 @@
 # Fovea validation plan
 
-The functional checks for the
-[CLI workflow](../openspec/changes/add-cli-analysis-workflow/proposal.md)
-below are **NOT RUN**.
-Historical model smoke evidence is retained separately and does not validate
+For the [CLI workflow](../openspec/changes/add-cli-analysis-workflow/proposal.md),
+source checks, offline package/entry-point checks, and strict OpenSpec
+validation passed. The pytest suite and all manual catalog and real-model
+checks below are **NOT RUN**. Historical smoke evidence does not validate
 the new selection, review, or recovery behavior.
 
 ## Safety rules
@@ -46,23 +46,25 @@ catalogs are not test prerequisites.
 
 ## Manual CLI checklist
 
-After implementation, use a disposable catalog with JPEG, HEIC, and RAW samples:
+Use a disposable catalog with JPEG, HEIC, and RAW samples. Close digiKam before
+any `run` or `apply`. Use `uv run --locked --no-dev fovea` to invoke the commands.
 
-1. Configure one exact album, enable Florence, and analyze. Check progress,
-   per-photo identification, independent outputs, and unchanged catalog/media.
-2. Edit only approved tags in one record. Apply its run and confirm that the
-   unapproved caption stays unchanged.
-3. Approve a caption and an empty tag list. Verify independent markers and
-   no repeated missing-tag inference.
-4. Exercise missing, off, and replace independently. Preserve translated
-   captions, titles, manual tags, and other photos.
-5. Omit albums for a whole-catalog run; reject empty/invalid selections.
-6. Hold a write lock, attempt application, release it, and retry. Confirm saved
-   outputs survive and Florence is not rerun.
-7. Change a targeted caption or source after analysis. Confirm a visible
-   conflict rather than an overwrite.
-8. Check the consistent backup and restore it to a separate disposable path.
-   Record integrity results and unchanged original-file hashes.
+1. Set one album ID and enable Florence in `settings.yaml`. Run `analyze` and
+   inspect the printed run directory. Include a child album and a video to
+   confirm they are excluded. Compare catalog and original-file hashes.
+2. Edit only `approved.tags` in one record. Run `apply --run RUN_ID` and confirm
+   the edited tags land in digiKam without changing the unapproved caption or
+   the generated suggestions in JSON. Also try `[]` on another photo: its
+   applied marker should prevent repeated missing-tag inference.
+3. Run `run --all-albums` on the copy. Exercise `off`, `missing`, and `replace`
+   independently, including a manual or translated caption and unrelated tags.
+   Confirm an unknown album or empty YAML selection is rejected.
+4. Hold a SQLite write lock against the disposable catalog, apply an approved
+   result, release the lock, and retry the same run without inference. Separately,
+   change a targeted caption or source after analysis and confirm a conflict.
+5. Run `PRAGMA integrity_check` on a pre-write `*.backup.db` from the run
+   directory. Restore a copy to a separate disposable catalog location, open it
+   in digiKam, and verify the original catalog metadata and media hashes.
 
 Interrupted-commit cases require controlled fault injection in fixture tests;
 do not kill a process against a real working catalog to simulate them.

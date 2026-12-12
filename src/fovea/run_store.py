@@ -197,6 +197,23 @@ def load_record(path: Path) -> dict:
     return result
 
 
+def _valid_snapshot(name: str, policy: Policy, state: object) -> bool:
+    if not isinstance(state, dict) or type(state.get("marker")) is not bool:
+        return False
+    if name == "tags":
+        paths = state.get("paths")
+        return isinstance(paths, list) and all(
+            isinstance(path, list) and path and all(isinstance(part, str) for part in path)
+            for path in paths
+        )
+    rows = state.get("rows")
+    return (
+        (policy is not Policy.MISSING or type(state.get("other_caption")) is bool)
+        and isinstance(rows, list)
+        and all(isinstance(row, list) and len(row) == 3 for row in rows)
+    )
+
+
 def _validate_record(result: dict, file_name: str) -> None:
     if result["schema"] != RESULT_SCHEMA or result["contract"] != OUTPUT_CONTRACT:
         raise ValueError("unsupported result schema or output contract")
@@ -217,13 +234,14 @@ def _validate_record(result: dict, file_name: str) -> None:
     if not outputs or outputs.keys() != generated.keys() or outputs.keys() != approved.keys():
         raise ValueError("output fields must identify the same outputs")
     for key, state in outputs.items():
-        if key not in OUTPUTS or Policy(state["policy"]) is Policy.OFF:
+        policy = Policy(state["policy"])
+        if key not in OUTPUTS or policy is Policy.OFF:
             raise ValueError("invalid output or policy")
         for value in (generated[key], approved[key]):
             if value is not None and not valid_value(key, value):
                 raise ValueError(f"invalid {key} value")
         if generated[key] is not None:
-            if not isinstance(state["before"], dict) or not re.fullmatch(
+            if not _valid_snapshot(key, policy, state.get("before")) or not re.fullmatch(
                 r"sha256:[a-f0-9]{64}", photo["source_fingerprint"],
             ):
                 raise ValueError(f"missing {key} source or write preconditions")
@@ -232,7 +250,7 @@ def _validate_record(result: dict, file_name: str) -> None:
         prepared: Optional[dict] = state.get("prepared")
         if prepared is not None and (
             generated[key] is None or not valid_value(key, prepared["value"])
-            or not isinstance(prepared["after"], dict)
+            or not _valid_snapshot(key, policy, prepared.get("after"))
         ):
             raise ValueError(f"invalid prepared {key} application")
         if "receipt" in state and (prepared is None or not isinstance(state["receipt"], str)

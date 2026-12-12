@@ -34,7 +34,7 @@ Validation commands below describe intended checks, not evidence that they ran. 
 
 ## 8. Integration verification and manual handoff
 
-- [ ] 8.1 Add cross-step disposable-catalog coverage for analyze -> edited approval -> apply, automatic run, retry without inference, and a crash between catalog commit and file receipt. Deliver a concise manual checklist for JPEG/HEIC/RAW input, exact versus whole-catalog scope, independent policies, recovery, and digiKam backup/restore. Run only authorized verification, record unexecuted automated or real-model checks as NOT RUN, and verify the final diff, packaging/entry points, OpenSpec validation, and separate step commits without claiming historical smoke evidence validates the new CLI.
+- [x] 8.1 Add cross-step disposable-catalog coverage for analyze -> edited approval -> apply, automatic run, retry without inference, and a crash between catalog commit and file receipt. Deliver a concise manual checklist for JPEG/HEIC/RAW input, exact versus whole-catalog scope, independent policies, recovery, and digiKam backup/restore. Run only authorized verification, record unexecuted automated or real-model checks as NOT RUN, and verify the final diff, packaging/entry points, OpenSpec validation, and separate step commits without claiming historical smoke evidence validates the new CLI.
 
 ## Workflow follow-up
 

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import file_hash
 from fovea import cli, workflow
 from fovea.models import AnalysisResult, ModelProviderError, ModelProviderErrorCode, ProviderOutput
 from fovea.run_store import load_record
@@ -156,3 +157,113 @@ def test_source_edit_during_inference_rejects_generated_output(
     assert "changed during inference" in record["outputs"]["caption"]["error"]["message"]
     assert default_caption(caption_catalog) == ""
     assert not list(path.parent.glob("*.backup.db"))
+
+
+def test_analyze_edit_tags_then_apply_preserves_caption_and_originals(
+    caption_catalog, cli_state, monkeypatch,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence")
+    catalog_before = file_hash(caption_catalog.database_path)
+    originals = {path: file_hash(path) for path in caption_catalog.original_files}
+    assert cli.main(["analyze", *args]) == 0
+    assert file_hash(caption_catalog.database_path) == catalog_before
+    path = result_file(cli_state)
+    record = load_record(path)
+    record["approved"]["tags"] = ["vehicle"]
+    workflow.save_json(path, record)
+
+    assert cli.main(["apply", "--run", path.parent.name]) == 0
+    restored = load_record(path)
+    assert restored["generated"] == {"caption": "Generated caption", "tags": ["car"]}
+    assert restored["outputs"]["tags"]["receipt"]
+    assert "receipt" not in restored["outputs"]["caption"]
+    assert default_caption(caption_catalog) == ""
+    assert analyzer.starts == 1 and analyzer.requests == ["caption", "tags"]
+    with closing(sqlite3.connect(caption_catalog.database_path)) as connection:
+        applied_tags = connection.execute("""
+            SELECT child.name FROM ImageTags it JOIN Tags child ON child.id=it.tagid
+            WHERE it.imageid=16 ORDER BY child.name
+        """).fetchall()
+        assert applied_tags == [("car",), ("tags_applied",), ("vehicle",)]
+    assert {path: file_hash(path) for path in originals} == originals
+
+
+def test_automatic_run_applies_both_outputs_and_missing_mode_skips_completed_photo(
+    caption_catalog, cli_state, monkeypatch,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence")
+    assert cli.main(["run", *args]) == 0
+    path = result_file(cli_state)
+    record = load_record(path)
+    assert record["approved"] == record["generated"]
+    assert all(state.get("receipt") for state in record["outputs"].values())
+    assert default_caption(caption_catalog) == "Generated caption"
+    backup, = path.parent.glob("*.backup.db")
+    with closing(sqlite3.connect(backup)) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert connection.execute(
+            "SELECT comment FROM ImageComments WHERE imageid=16 AND type=1"
+        ).fetchone()[0] == ""
+    assert cli.main(["run", *args]) == 0
+    assert analyzer.requests == ["caption", "tags"] and analyzer.starts == 1
+    assert list((cli_state[0] / "runs").iterdir()) == [path.parent]
+
+
+def test_persistent_write_failure_stops_generation_and_approved_result_can_retry(
+    caption_catalog, cli_state, monkeypatch, capsys,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    db = caption_catalog.database_path
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("""
+            CREATE TRIGGER fail_caption BEFORE UPDATE ON ImageComments
+            WHEN NEW.imageid=16 BEGIN SELECT RAISE(ABORT, 'cannot write caption'); END
+        """)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence")
+    assert cli.main(["run", *args]) == 1
+    path = result_file(cli_state)
+    record = load_record(path)
+    assert record["outputs"]["caption"]["error"]["stage"] == "application"
+    assert record["approved"]["caption"] == "Generated caption"
+    assert record["generated"]["tags"] is None
+    assert analyzer.requests == ["caption"]
+    assert "1 pending application" in capsys.readouterr().out
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("DROP TRIGGER fail_caption")
+
+    assert cli.main(["apply", "--run", path.parent.name]) == 0
+    assert default_caption(caption_catalog) == "Generated caption"
+    assert analyzer.requests == ["caption"] and analyzer.starts == 1
+    assert "error" not in load_record(path)["outputs"]["caption"]
+
+
+@pytest.mark.parametrize("retry_with", ["apply", "run"])
+def test_replay_after_catalog_commit_before_receipt_does_not_write_again(
+    caption_catalog, cli_state, monkeypatch, retry_with,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    save = workflow.save_json
+
+    def fail_receipt(path, data):
+        if data["outputs"]["caption"].get("receipt"):
+            raise OSError("interrupted before receipt")
+        save(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workflow, "save_json", fail_receipt)
+        assert cli.main(["run", *args]) == 1
+    path = result_file(cli_state)
+    state = load_record(path)["outputs"]["caption"]
+    assert state["prepared"]["value"] == "Generated caption" and "receipt" not in state
+    assert default_caption(caption_catalog) == "Generated caption"
+    committed = file_hash(caption_catalog.database_path)
+
+    retry = ["apply", "--run", path.parent.name] if retry_with == "apply" else ["run", *args]
+    assert cli.main(retry) == 0
+    assert load_record(path)["outputs"]["caption"]["receipt"]
+    assert file_hash(caption_catalog.database_path) == committed
+    assert len(list((cli_state[0] / "runs").glob("*/*.backup.db"))) == 1
+    assert analyzer.requests == ["caption"] and analyzer.starts == 1

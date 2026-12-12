@@ -6,6 +6,7 @@ import pytest
 from conftest import file_hash
 from fovea.caption import _source_fingerprint
 from fovea.catalog import application
+from fovea.catalog.errors import CatalogError, CatalogErrorCode
 from fovea.config import Policy, Settings
 from fovea.models import FLORENCE_MODEL_ID
 from fovea.run_store import catalog_identity
@@ -143,3 +144,25 @@ def test_replace_caption_preserves_translation_title_and_tags(caption_catalog, t
         assert connection.execute(
             "SELECT imageid FROM ImageTags WHERE tagid=2"
         ).fetchall() == [(16,)]
+
+
+def test_application_bounds_busy_retry_even_when_opening_the_read_connection(
+    caption_catalog, tmp_path, monkeypatch,
+):
+    path = caption_catalog.database_path
+    candidate = select(caption_catalog)[0]
+    args = prepared_output(caption_catalog, candidate, "tags", Policy.MISSING, [])
+    app = application.CatalogApplication(catalog_identity(path), tmp_path)
+    attempts = []
+    delays = []
+
+    def busy(*args, **kwargs):
+        attempts.append(True)
+        raise CatalogError(CatalogErrorCode.CATALOG_LOCKED, "Busy.", "Close digiKam.")
+
+    monkeypatch.setattr(application, "catalog_connection", busy)
+    monkeypatch.setattr(application.time, "sleep", delays.append)
+    with pytest.raises(sqlite3.OperationalError, match="remains locked"):
+        app.apply(*args)
+    assert len(attempts) == 3 and len(delays) == 2
+    assert not list(tmp_path.glob("*.backup.db"))

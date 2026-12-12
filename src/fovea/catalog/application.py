@@ -13,6 +13,7 @@ from fovea.catalog.captions import (
     validate_tag_schema,
 )
 from fovea.catalog.discovery import _resolve_source, load_album_photos
+from fovea.catalog.errors import CatalogError, CatalogErrorCode
 from fovea.catalog.locations import catalog_locations
 from fovea.catalog.reader import CatalogReader, catalog_connection
 from fovea.config import Policy, Settings
@@ -215,8 +216,13 @@ class CatalogApplication:
         for attempt in range(3):
             try:
                 return self._apply(photo, output, policy, before, prepared, allow_write)
-            except sqlite3.OperationalError as error:
-                if not any(word in str(error).lower() for word in ("locked", "busy")):
+            except (CatalogError, sqlite3.OperationalError) as error:
+                locked = (
+                    error.code == CatalogErrorCode.CATALOG_LOCKED
+                    if isinstance(error, CatalogError)
+                    else any(word in str(error).lower() for word in ("locked", "busy"))
+                )
+                if not locked:
                     raise
                 if attempt == 2:
                     raise sqlite3.OperationalError(
@@ -241,6 +247,8 @@ class CatalogApplication:
         value = prepared["value"]
         try:
             date = after["rows"][0][1] if output == "caption" else None
+            if output == "caption":
+                datetime.strptime(date, "%Y-%m-%dT%H:%M:%S")
             if after != intended_state(output, policy, before, value, date=date):
                 raise ValueError("After-state does not match the prepared output.")
         except (IndexError, KeyError, TypeError, ValueError) as error:
