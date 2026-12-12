@@ -20,25 +20,27 @@ Run the development tests with:
 uv run --locked pytest -q
 ```
 
-The check does not save the database path, modify the catalog, or modify original media.
+The connection check does not modify the catalog or original media.
 
-## Try Florence-2 captions
+## Run Florence-2 from Settings
 
-Model selection is not part of `/settings` yet. That page only checks the
-digiKam catalog. Install the optional Python runtime with:
+After testing `digikam4.db`, enable **Florence analysis** on `/settings`.
+All providers start disabled; choices are saved in
+`~/.local/share/fovea/provider-settings.json`. Model definitions and pinned
+revisions are fixed in Python; the JSON file stores only enable/disable choices.
 
-```bash
-uv sync --locked --extra florence
-```
+Select the albums you want to analyze. Subalbums are selected separately. If a
+selected album's collection cannot be located automatically, choose its local
+folder or enter its path. Close digiKam, confirm the catalog-write checkbox,
+and click **Run analysis**. The progress bar and OK, failed, and skipped counts
+appear directly below the button.
 
-Then caption one local photo:
+Fovea backs up the catalog before filling empty digiKam captions. Existing
+captions, manual tags, and original photos stay unchanged. Backups and per-photo
+results are saved under `~/.local/share/fovea/runs/`.
+Any provider tag outputs use the native `provider/tag` hierarchy; the current
+Florence adapter generates captions only.
 
-```bash
-uv run --locked --extra florence fovea-caption --photo /path/to/photo.jpg
-```
-
-The first run downloads the pinned Florence-2 model into the local Hugging
-Face cache. The photo stays on your computer and is not uploaded or modified.
 MobileCLIP is planned but is not implemented or installable through Fovea yet.
 
 ## Documentation

@@ -14,6 +14,9 @@ FLORENCE_PROVIDER_ID = "florence-2"
 FLORENCE_MODEL_ID = "microsoft/Florence-2-base-ft"
 FLORENCE_MODEL_REVISION = "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e"
 FLORENCE_CAPTION_TASK = "<MORE_DETAILED_CAPTION>"
+RAW_SUFFIXES = frozenset(
+    {".arw", ".cr2", ".cr3", ".dng", ".nef", ".nrw", ".orf", ".pef", ".raf", ".rw2", ".srw"}
+)
 CAPTION_TASKS = frozenset(
     {
         "<CAPTION>",
@@ -27,6 +30,25 @@ CAPTION_TASKS = frozenset(
 class RuntimeCaption:
     text: str
     diagnostics: Dict[str, object]
+
+
+def load_rgb_image(source_path: str):
+    """Decode Pillow formats, HEIC/HEIF via pillow-heif, and camera RAW via rawpy."""
+    from PIL import Image, ImageOps
+
+    if Path(source_path).suffix.lower() in RAW_SUFFIXES:
+        import rawpy
+
+        with rawpy.imread(source_path) as raw:
+            # Half size is ample for Florence's 768px input and much faster to demosaic.
+            pixels = raw.postprocess(use_camera_wb=True, half_size=True, output_bps=8)
+        return Image.fromarray(pixels).convert("RGB")
+
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    with Image.open(source_path) as original:
+        return ImageOps.exif_transpose(original).convert("RGB")
 
 
 class Florence2Runtime:
@@ -47,16 +69,13 @@ class Florence2Runtime:
         num_beams: int,
     ) -> RuntimeCaption:
         self._load()
-        from PIL import Image, ImageOps
-
-        with Image.open(source_path) as original:
-            image = ImageOps.exif_transpose(original).convert("RGB")
-            image_size = image.size
-            inputs = self._processor(
-                text=task_prompt,
-                images=image,
-                return_tensors="pt",
-            )
+        image = load_rgb_image(source_path)
+        image_size = image.size
+        inputs = self._processor(
+            text=task_prompt,
+            images=image,
+            return_tensors="pt",
+        )
 
         prepared = {}
         for name, value in inputs.items():

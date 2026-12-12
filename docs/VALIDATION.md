@@ -1,6 +1,6 @@
 # Fovea validation plan
 
-This is a proof plan for the design contracts. No test below has run in this repository yet, and no result should be considered proven until reproducible evidence is recorded.
+This is a proof plan for the design contracts. Automated fixtures and isolated smoke evidence do not prove production acceptance; record reproducible evidence for each gate.
 
 ## Safety rules
 
@@ -59,6 +59,30 @@ Expected evidence:
 These fixture tests prove the read-only contract against the documented synthetic digiKam schema. They do not prove compatibility with a real catalog. For that final check, start `uv run --locked --no-dev fovea`, select the real local database at `/settings`, and record the visible result and redacted terminal event without committing the private path or database.
 
 ## Florence-2 caption trial
+
+### Settings workflow
+
+Run the provider configuration, Settings, and write-safety fixture checks:
+
+```bash
+uv run --locked pytest -q tests/test_provider_settings.py tests/test_web.py tests/test_catalog_analysis.py
+```
+
+On an isolated disposable digiKam catalog, test its connection, enable
+Florence, select one album without its subalbums, close digiKam, confirm catalog
+writes, and click Run. Verify only the selected album is processed, the progress
+bar reaches the total, and the OK, failed, and skipped counts agree. Check the
+pre-write backup, filled empty captions after reopening digiKam, unchanged
+manual descriptions/tags, and unchanged original-media hashes. Verify unresolved
+selected collections require a local folder and provider choices survive a service restart.
+Optional tag outputs must appear as `provider/tag` in the native hierarchy.
+
+A synthetic one-photo catalog completed the Settings Run workflow using the
+pinned Florence model. Its caption was saved, the pre-write backup passed
+`integrity_check`, and the original image still matched the analyzed SHA-256.
+Reopening/rescanning a real digiKam catalog remains **NOT RUN**.
+
+### Isolated CLI smoke evidence
 
 **Status: BLOCKED for production-memory acceptance**
 

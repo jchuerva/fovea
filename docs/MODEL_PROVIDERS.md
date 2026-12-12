@@ -6,8 +6,23 @@ calls and returns a model-neutral result.
 
 ## Configuration
 
-Configuration selects a provider and an explicit model revision independently
-for each capability:
+Supported model definitions and pinned revisions are fixed in Python.
+Every provider starts disabled. Enable/disable actions on `/settings` save only
+toggle choices atomically in `~/.local/share/fovea/provider-settings.json`;
+the choices survive service restart. Invalid toggle files fail explicitly
+instead of reverting to defaults.
+
+```json
+{
+  "schema": "fovea-provider-settings-v1",
+  "enabled": {
+    "florence-2": false
+  }
+}
+```
+
+The internal provider contract selects a provider and an explicit model revision
+independently for each capability (not an operator-editable model file):
 
 ```json
 {
@@ -46,8 +61,39 @@ capability, provider, model ID and revision, source reference and fingerprint,
 analysis time, output, and diagnostics. A result is stale when either its source
 fingerprint or configured model revision differs from the current value.
 
-No provider configuration or analysis command in this change writes to the
-catalog or original media.
+Connection checks and the isolated caption command remain read-only. The
+Settings Run action requires explicit catalog-write confirmation and writes
+only empty native digiKam captions. Existing descriptions in any language,
+titles, and manual tags are preserved. A consistent SQLite backup precedes
+writes; no schema changes or original-media writes are performed.
+
+## Settings workflow
+
+Select and test the catalog, enable a provider, and choose albums from the
+catalog list. Only explicitly selected albums are included; selecting a
+parent does not include subalbums. Fovea derives local paths from `AlbumRoots`,
+`Albums`, and `Images`, including mounted volume UUIDs on macOS. Only selected
+collections Fovea cannot locate need a local folder. Close digiKam, confirm
+catalog writes, and click Run. Only active cataloged photos are eligible.
+Missing sources and symlink escapes fail without analyzing arbitrary files.
+One reusable supervised worker processes the photos serially.
+
+Run prepares a separate locked Florence environment under
+`~/.local/share/fovea/florence-runtime`, leaving the web service's environment
+untouched. The page refreshes in place below Run, showing a progress bar once
+the total is known and separate OK, failed, and skipped counts. Progress counts
+all processed photos, including failures and skipped existing captions.
+Per-photo provenance, errors, runtime diagnostics,
+and `digikam4.backup.db` are retained in a private run directory under
+`~/.local/share/fovea/runs/`. A failed or interrupted run can be started again;
+already filled captions are preserved rather than overwritten.
+
+Optional provider `data.tags` outputs must be lists of tag-name segments. New
+tags use digiKam's native parent/child hierarchy, such as `florence-2/car` or
+`MobileCLIP/car`, never bare shared tags. Existing tag assignments stay intact;
+repeated assignments do not duplicate tags. Caption and optional tag writes
+share one transaction. Florence currently returns captions only; this does
+not add tag generation or implement MobileCLIP.
 
 ## Supervised inference
 

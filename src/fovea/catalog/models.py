@@ -59,6 +59,7 @@ class ResolvedMedia:
 
     reference: str
     source_path: Path
+    image_id: int = 0
 
 
 @dataclass(frozen=True)

@@ -110,3 +110,53 @@ def catalog_fixture(tmp_path):
         config=config,
         original_files=tuple(path for path in files.values() if path.is_file()),
     )
+
+
+@pytest.fixture
+def caption_catalog(catalog_fixture):
+    from urllib.parse import urlencode
+
+    root = catalog_fixture.config.album_root_paths[1]
+    with sqlite3.connect(catalog_fixture.database_path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE ImageComments (
+                id INTEGER PRIMARY KEY, imageid INTEGER, type INTEGER,
+                language TEXT, author TEXT, date DATETIME, comment TEXT,
+                UNIQUE(imageid, type, language, author)
+            );
+            INSERT INTO ImageComments (imageid, type, language, author, comment)
+                VALUES (10, 1, 'en', 'Human', 'Keep my caption');
+            INSERT INTO ImageComments (imageid, type, language, author, comment)
+                VALUES (11, 3, 'x-default', '', 'Keep my title');
+            INSERT INTO ImageComments (imageid, type, language, author, comment)
+                VALUES (16, 1, 'x-default', '', '');
+            CREATE TABLE Tags (
+                id INTEGER PRIMARY KEY, pid INTEGER, name TEXT NOT NULL, UNIQUE(name, pid)
+            );
+            CREATE TABLE ImageTags (imageid INTEGER, tagid INTEGER, UNIQUE(imageid, tagid));
+            CREATE TABLE TagsTree (id INTEGER, pid INTEGER, UNIQUE(id, pid));
+            CREATE TRIGGER insert_tagstree AFTER INSERT ON Tags BEGIN
+                INSERT INTO TagsTree SELECT NEW.id, NEW.pid
+                    UNION SELECT NEW.id, pid FROM TagsTree WHERE id = NEW.pid;
+            END;
+            INSERT INTO Tags (id, pid, name) VALUES (1, 0, 'Manual');
+            INSERT INTO Tags (id, pid, name) VALUES (2, 1, 'car');
+            INSERT INTO ImageTags VALUES (16, 2);
+            """
+        )
+        connection.execute(
+            "UPDATE AlbumRoots SET identifier = ?, specificPath = '/'",
+            ("volumeid:?" + urlencode({"path": str(root)}),),
+        )
+    return catalog_fixture
+
+
+@pytest.fixture
+def enabled_caption_configuration(tmp_path):
+    from fovea.models import AnalysisCapability
+    from fovea.models.settings import ProviderSettings
+
+    settings = ProviderSettings(tmp_path / "providers.json")
+    settings.set_enabled(AnalysisCapability.CAPTION, True)
+    return settings.enabled_configuration()
