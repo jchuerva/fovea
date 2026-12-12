@@ -3,12 +3,6 @@
 Fovea generates local Florence-2 captions and object tags for photos in a
 digiKam catalog, without changing original media.
 
-**CLI transition:** The workflow below is the approved target, documented before
-implementation. These commands are not available yet; the current entry point
-still starts the web settings page. Follow the
-[implementation checklist](openspec/changes/add-cli-analysis-workflow/tasks.md)
-for progress.
-
 ## Settings
 
 Create `settings.yaml` in the checkout:
@@ -44,7 +38,7 @@ invocation and never rewrite it. Use `--config` for another settings file.
 ## Run
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
-The proposed commands, run from the checkout, are:
+Run these commands from the checkout:
 
 ```bash
 # Full automatic flow: analyze, save results, approve, and apply.

@@ -1,12 +1,10 @@
 # Fovea documentation
 
-Fovea's next workflow is a Python CLI for local Florence-2 captions and object
-tags on cataloged photos. YAML replaces the web settings page. Generated
+Fovea is a Python CLI for local Florence-2 captions and object
+tags on cataloged photos. Configure it with YAML or CLI flags. Generated
 suggestions can be reviewed before applying them to digiKam.
 
-The [CLI change](../openspec/changes/add-cli-analysis-workflow/proposal.md) is
-specified but not implemented yet. The [README](../README.md) describes the
-planned configuration and commands; its transition notice tracks availability.
+The [README](../README.md) describes the configuration and commands.
 
 ## Boundaries
 

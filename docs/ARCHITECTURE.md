@@ -1,6 +1,6 @@
 # Fovea architecture
 
-This is the target architecture for the
+This is the architecture for the
 [CLI change](../openspec/changes/add-cli-analysis-workflow/design.md).
 It replaces the web-driven workflow with one Python CLI, two domain boundaries,
 and durable JSON results.

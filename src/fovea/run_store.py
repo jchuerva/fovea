@@ -128,6 +128,7 @@ class RunStore:
             or not isinstance(model, dict)
             or any(not isinstance(model.get(key), str) or not model[key]
                    for key in ("provider", "id", "revision"))
+            or not isinstance(manifest.get("started_at", ""), str)
         ):
             raise ValueError(f"Invalid or unsupported run manifest: {path}")
         return manifest
@@ -140,7 +141,18 @@ class RunStore:
             yield path, load_record(path)
 
     def pending(self, target: dict, model: dict) -> Dict[tuple, List[Tuple[Path, dict]]]:
-        pending: Dict[tuple, List[Tuple[Path, dict]]] = {}
+        return {
+            key: staged for key, history in self.history(target, model).items()
+            if (staged := [
+                (path, record) for path, record in history
+                if record["generated"].get(key[-2]) is not None
+                and not record["outputs"][key[-2]].get("receipt")
+            ])
+        }
+
+    def history(self, target: dict, model: dict) -> Dict[tuple, List[Tuple[Path, dict]]]:
+        history: Dict[tuple, List[Tuple[Path, dict]]] = {}
+        matching = []
         for directory in sorted(self.runs.glob("*")):
             if directory.is_symlink() or not directory.is_dir():
                 continue
@@ -149,12 +161,13 @@ class RunStore:
             manifest = self.manifest(directory)
             if manifest["catalog"] != target or manifest["model"] != model:
                 continue
+            matching.append((manifest.get("started_at", ""), directory))
+        for _, directory in sorted(matching):
             for path, record in self.records(directory):
                 for name, output in record["outputs"].items():
-                    if record["generated"].get(name) is not None and not output.get("receipt"):
-                        key = pending_key(record["photo"], name, output["policy"])
-                        pending.setdefault(key, []).append((path, record))
-        return pending
+                    key = pending_key(record["photo"], name, output["policy"])
+                    history.setdefault(key, []).append((path, record))
+        return history
 
 
 def pending_key(photo: dict, output: str, policy: str) -> tuple:
@@ -193,9 +206,11 @@ def _validate_record(result: dict, file_name: str) -> None:
             raise ValueError(f"invalid photo {field}")
     if file_name != f"image-{photo['id']}.json":
         raise ValueError("filename does not match photo ID")
-    for field in ("file_name", "album_path", "catalog_hash"):
+    for field in ("file_name", "album_path"):
         if not isinstance(photo[field], str) or not photo[field]:
             raise ValueError(f"invalid photo {field}")
+    if photo["catalog_hash"] is not None and not isinstance(photo["catalog_hash"], str):
+        raise ValueError("invalid photo catalog_hash")
     generated, approved, outputs = (result[key] for key in ("generated", "approved", "outputs"))
     if not all(isinstance(mapping, dict) for mapping in (generated, approved, outputs)):
         raise ValueError("output fields must be objects")

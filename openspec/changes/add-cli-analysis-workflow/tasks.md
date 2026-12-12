@@ -26,7 +26,7 @@ Validation commands below describe intended checks, not evidence that they ran. 
 
 ## 6. Shared analyze, apply, and run coordination
 
-- [ ] 6.1 Wire the three run-once commands through the same selection, generation, file-storage, approval, and application functions. Bind apply to saved intent; protect existing review decisions; resume only compatible in-scope work; install/load Florence only when needed in its prepared runtime. Replace the entry point, add a terminal progress bar/readable redirected output and stage-specific errors, and stop automatic generation on persistent write failures. Add fake-worker CLI tests for all commands, lazy setup, disabled generation, no-op selections, partial failures, in-flight source edits, saved-policy enforcement, progress/exit status, and applying without model dependencies; remove planned-command notices only when these commands are available.
+- [x] 6.1 Wire the three run-once commands through the same selection, generation, file-storage, approval, and application functions. Bind apply to saved intent; protect existing review decisions; resume only compatible in-scope work; install/load Florence only when needed in its prepared runtime. Replace the entry point, add a terminal progress bar/readable redirected output and stage-specific errors, and stop automatic generation on persistent write failures. Add fake-worker CLI tests for all commands, lazy setup, disabled generation, no-op selections, partial failures, in-flight source edits, saved-policy enforcement, progress/exit status, and applying without model dependencies; remove planned-command notices only when these commands are available.
 
 ## 7. Remove superseded web configuration and orchestration
 

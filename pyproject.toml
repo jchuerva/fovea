@@ -10,7 +10,7 @@ requires-python = ">=3.9"
 dependencies = ["PyYAML>=6,<7"]
 
 [project.scripts]
-fovea = "fovea.web:main"
+fovea = "fovea.cli:main"
 fovea-caption = "fovea.caption:main"
 
 [project.optional-dependencies]

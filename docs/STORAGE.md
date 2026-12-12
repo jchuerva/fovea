@@ -1,7 +1,7 @@
 # Storage and recovery
 
 This is the storage contract for the
-[planned CLI workflow](../openspec/changes/add-cli-analysis-workflow/design.md).
+[CLI workflow](../openspec/changes/add-cli-analysis-workflow/design.md).
 Generated suggestions and review decisions live in local JSON files. digiKam
 contains applied metadata. No additional database is required.
 
@@ -108,5 +108,5 @@ The old proposed catalog `ImageProperties` envelopes and vector-index layout
 are not prerequisites of this workflow. Embedding storage, identity
 reconciliation, and index rebuilds belong to later changes.
 
-See [Validation](VALIDATION.md) before treating the planned recovery behavior
+See [Validation](VALIDATION.md) before treating the recovery behavior
 as verified.

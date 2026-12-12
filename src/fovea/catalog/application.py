@@ -228,7 +228,13 @@ class CatalogApplication:
     def _apply(self, photo, output, policy, before, prepared, allow_write) -> Optional[bool]:
         self._check_catalog()
         source = resolve_photo(source_roots(self.database, (photo["collection_id"],)), photo)
-        if _source_fingerprint(source) != photo["source_fingerprint"]:
+        try:
+            fingerprint = _source_fingerprint(source)
+        except OSError as error:
+            raise ApplicationConflict(
+                "Cannot read the saved source. Check it and retry."
+            ) from error
+        if fingerprint != photo["source_fingerprint"]:
             raise ApplicationConflict("Source contents changed. Analyze the photo again.")
         image_id = photo["id"]
         after = prepared["after"]

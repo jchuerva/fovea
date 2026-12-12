@@ -5,7 +5,7 @@ tags. MobileCLIP is planned but is not available in Fovea yet.
 
 ## Use Florence
 
-The [planned CLI workflow](../README.md) replaces Settings with `settings.yaml`:
+In the [CLI workflow](../README.md), use `settings.yaml` to
 select a readable catalog, enable Florence, and choose independent caption/tag
 policies. Use `analyze` for reviewable suggestions, `apply` for approved results,
 or `run` for the complete automatic flow. Close digiKam before applying.
