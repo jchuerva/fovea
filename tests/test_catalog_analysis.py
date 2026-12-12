@@ -4,7 +4,7 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 from urllib.parse import urlencode
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -59,6 +59,7 @@ def test_caption_writer_preserves_manual_comments_and_rejects_changed_sources(ca
     before = file_hash(path)
     assert not write_empty_caption(
         path, image_id=10, fingerprint="hash-morning", caption="AI replacement",
+        provider="florence-2", tags=["car"],
     )
     assert file_hash(path) == before
     with pytest.raises(ValueError, match="changed"):
@@ -83,7 +84,9 @@ def test_caption_writer_preserves_manual_comments_and_rejects_changed_sources(ca
 def test_provider_tags_are_hierarchical_separate_and_idempotent(caption_catalog):
     path = caption_catalog.database_path
     for provider in ("florence-2", "MobileCLIP", "florence-2"):
-        write_empty_caption(
+        with sqlite3.connect(path) as connection:
+            connection.execute("UPDATE ImageComments SET comment='' WHERE imageid=16")
+        assert write_empty_caption(
             path, image_id=16, fingerprint="hash-other", caption="An outdoor view.",
             provider=provider, tags=["car", "car"],
         )
@@ -93,7 +96,7 @@ def test_provider_tags_are_hierarchical_separate_and_idempotent(caption_catalog)
             "JOIN Tags child ON child.id=it.tagid JOIN Tags parent ON parent.id=child.pid "
             "WHERE it.imageid=16 ORDER BY parent.name"
         ).fetchall()
-        assert paths == [("Manual/car",), ("MobileCLIP/car",), ("florence-2/car",)]
+        assert paths == [("Manual/car",), ("MobileCLIP/car",), ("florence/car",)]
         assert connection.execute(
             "SELECT COUNT(*) FROM TagsTree tree JOIN Tags tag ON tag.id=tree.id "
             "WHERE tag.name='car' AND tree.pid=0"
@@ -109,6 +112,76 @@ def test_invalid_provider_tag_rolls_back_without_altering_manual_metadata(captio
             provider="florence-2", tags=["car", "../manual"],
         )
     assert file_hash(path) == before
+
+
+@pytest.mark.parametrize("tags", [["bicycle"], []])
+def test_replacement_refreshes_only_default_captions_and_florence_tags(caption_catalog, tags):
+    path = caption_catalog.database_path
+    with sqlite3.connect(path) as connection:
+        connection.executescript("""
+            UPDATE ImageComments SET comment='Old caption' WHERE imageid=16;
+            INSERT INTO ImageComments (imageid, type, language, author, comment)
+                VALUES (16, 1, 'es', '', 'Keep my translation'),
+                       (16, 3, 'x-default', '', 'Keep my title');
+            INSERT INTO Tags (id, pid, name)
+                VALUES (3, 0, 'florence'), (4, 3, 'car'),
+                       (5, 0, 'florence-2'), (6, 5, 'wheel'),
+                       (7, 0, 'MobileCLIP'), (8, 7, 'car');
+            INSERT INTO ImageTags VALUES (16, 4), (16, 6), (16, 8), (10, 4);
+        """)
+    assert write_empty_caption(
+        path, image_id=16, fingerprint="hash-other", caption="New caption",
+        provider="florence-2", tags=tags, overwrite_existing=True,
+    )
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT type, language, comment FROM ImageComments WHERE imageid=16 ORDER BY id"
+        ).fetchall() == [
+            (1, "x-default", "New caption"), (1, "es", "Keep my translation"),
+            (3, "x-default", "Keep my title"),
+        ]
+        assert connection.execute(
+            "SELECT parent.name || '/' || child.name FROM ImageTags it "
+            "JOIN Tags child ON child.id=it.tagid JOIN Tags parent ON parent.id=child.pid "
+            "WHERE it.imageid=16 ORDER BY parent.name"
+        ).fetchall() == [
+            ("Manual/car",), ("MobileCLIP/car",),
+        ] + ([("florence/bicycle",)] if tags else [])
+        assert connection.execute(
+            "SELECT tagid FROM ImageTags WHERE imageid=10"
+        ).fetchall() == [(4,)]
+
+
+@pytest.mark.parametrize("overwrite_existing", [False, True])
+def test_existing_caption_is_skipped_unless_replacement_is_selected(
+    caption_catalog, tmp_path, monkeypatch, enabled_caption_configuration, overwrite_existing,
+):
+    worker = MagicMock()
+    worker.__enter__.return_value = worker
+    selection = next(iter(enabled_caption_configuration.assignments.values()))
+    worker.analyze.side_effect = lambda request: AnalysisResult.from_provider(
+        request, selection, ProviderOutput({"caption": "New caption", "tags": ["person"]}),
+        datetime.now(timezone.utc),
+    )
+    monkeypatch.setattr(analysis, "SupervisedInferenceWorker", lambda *args, **kwargs: worker)
+    job_path = tmp_path / "job.json"
+    analysis.save_json(job_path, {
+        "database_path": str(caption_catalog.database_path),
+        "roots": {"1": str(caption_catalog.config.album_root_paths[1])},
+        "album_ids": [2],
+        "overwrite_existing": overwrite_existing,
+        "provider_configuration": enabled_caption_configuration.to_dict(),
+    })
+    analysis.run_catalog(job_path)
+    assert worker.analyze.call_count == int(overwrite_existing)
+    details = json.loads((tmp_path / "image-10.json").read_text())
+    assert details["status"] == ("written" if overwrite_existing else "skipped")
+    assert details["file_name"] == "morning.jpg"
+    assert details["album_id"] == 2
+    assert details["source_path"] == str(caption_catalog.album_root / "morning.jpg")
+    missing = json.loads((tmp_path / "image-14.error.json").read_text())
+    assert missing["status"] == "failed" and missing["source_path"] is None
+    assert missing["album_path"] == "/Trips"
 
 
 @pytest.mark.parametrize("fail_one", [False, True])
@@ -136,7 +209,8 @@ def test_catalog_run_backs_up_and_saves_only_empty_captions(
                     ModelProviderErrorCode.PROVIDER_FAILURE, "Unsupported photo.", "Check format.",
                 )
             return AnalysisResult.from_provider(
-                request, self.selection, ProviderOutput(data={"caption": "A test scene."}),
+                request, self.selection,
+                ProviderOutput(data={"caption": "A test scene.", "tags": ["bicycle"]}),
                 datetime.now(timezone.utc),
             )
 
@@ -161,6 +235,7 @@ def test_catalog_run_backs_up_and_saves_only_empty_captions(
         assert backup.execute(
             "SELECT comment FROM ImageComments WHERE imageid=16"
         ).fetchone()[0] == ""
+        assert backup.execute("SELECT name FROM Tags WHERE pid=0").fetchall() == [("Manual",)]
         assert backup.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     with sqlite3.connect(path) as connection:
         assert connection.execute(
@@ -173,12 +248,24 @@ def test_catalog_run_backs_up_and_saves_only_empty_captions(
         assert connection.execute(
             "SELECT comment FROM ImageComments WHERE imageid=10 AND type=1"
         ).fetchall() == [("Keep my caption",)]
+        assert connection.execute(
+            "SELECT it.imageid, parent.name || '/' || child.name FROM ImageTags it "
+            "JOIN Tags child ON child.id=it.tagid JOIN Tags parent ON parent.id=child.pid "
+            "ORDER BY it.imageid, parent.name"
+        ).fetchall() == (
+            ([] if fail_one else [(11, "florence/bicycle")])
+            + [(16, "Manual/car"), (16, "florence/bicycle")]
+        )
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert {photo: file_hash(photo) for photo in caption_catalog.original_files} == original_hashes
     result_name = "image-11.error.json" if fail_one else "image-11.json"
-    assert str(caption_catalog.config.album_root_paths[1]) not in (
-        tmp_path / result_name
-    ).read_text()
+    details = json.loads((tmp_path / result_name).read_text())
+    assert details["file_name"] == "portrait.raw"
+    assert details["album_id"] == 3
+    assert details["album_path"] == "/Trips/Day"
+    assert details["source_path"] == str(
+        caption_catalog.config.album_root_paths[1] / "Trips/Day/portrait.raw"
+    )
     if fail_one:
         details = json.loads((tmp_path / "image-11.error.json").read_text())
         assert details["photo"] == "/Trips/Day/portrait.raw"

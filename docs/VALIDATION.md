@@ -72,10 +72,12 @@ On an isolated disposable digiKam catalog, test its connection, enable
 Florence, select one album without its subalbums, close digiKam, confirm catalog
 writes, and click Run. Verify only the selected album is processed, the progress
 bar reaches the total, and the OK, failed, and skipped counts agree. Check the
-pre-write backup, filled empty captions after reopening digiKam, unchanged
-manual descriptions/tags, and unchanged original-media hashes. Verify unresolved
-selected collections require a local folder and provider choices survive a service restart.
-Optional tag outputs must appear as `provider/tag` in the native hierarchy.
+pre-write backup, filled empty captions and `florence/…` object tags after
+reopening digiKam, unchanged manual descriptions/tags, and unchanged
+original-media hashes. Verify unresolved selected collections require a local
+folder and provider choices survive a service restart. Verify the optional
+replacement mode updates only `x-default` captions and Florence tags, and that
+private records under Git-ignored `.fovea/runs/` identify each photo and album.
 
 A synthetic one-photo catalog completed the Settings Run workflow using the
 pinned Florence model. Its caption was saved, the pre-write backup passed

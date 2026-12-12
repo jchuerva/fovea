@@ -26,7 +26,7 @@ The connection check does not modify the catalog or original media.
 
 After testing `digikam4.db`, enable **Florence analysis** on `/settings`.
 All providers start disabled; choices are saved in
-`~/.local/share/fovea/provider-settings.json`. Model definitions and pinned
+`.fovea/provider-settings.json` in the repository. Model definitions and pinned
 revisions are fixed in Python; the JSON file stores only enable/disable choices.
 
 Select the albums you want to analyze. Subalbums are selected separately. If a
@@ -35,11 +35,17 @@ folder or enter its path. Close digiKam, confirm the catalog-write checkbox,
 and click **Run analysis**. The progress bar and OK, failed, and skipped counts
 appear directly below the button.
 
-Fovea backs up the catalog before filling empty digiKam captions. Existing
-captions, manual tags, and original photos stay unchanged. Backups and per-photo
-results are saved under `~/.local/share/fovea/runs/`.
-Any provider tag outputs use the native `provider/tag` hierarchy; the current
-Florence adapter generates captions only.
+Fovea backs up the catalog before filling empty digiKam captions and adding
+detected objects as tags such as `florence/car`. Photos with existing captions
+are skipped unless you select **Replace existing default captions and Florence
+tags**. That option replaces the `x-default` caption and Florence tags only;
+other-language captions, titles, manual tags, and original photos stay unchanged.
+Backups and per-photo records (including names, paths, and albums) are saved
+under `.fovea/runs/`. The entire `.fovea/` directory is ignored by Git.
+
+Existing provider choices are copied from the former
+`~/.local/share/fovea/provider-settings.json` on first use. Older runs remain
+under `~/.local/share/fovea/runs/`; new runs use the repository directory.
 
 MobileCLIP is planned but is not implemented or installable through Fovea yet.
 

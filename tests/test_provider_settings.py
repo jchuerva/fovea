@@ -23,6 +23,19 @@ def test_all_providers_start_disabled_and_choices_survive_restart(tmp_path):
     assert not ProviderSettings(path).enabled_configuration().assignments
 
 
+def test_legacy_choices_are_copied_once_without_overwriting_repository_settings(tmp_path):
+    legacy_path = tmp_path / "legacy.json"
+    legacy = ProviderSettings(legacy_path)
+    legacy.set_enabled(AnalysisCapability.CAPTION, True)
+    path = tmp_path / "repository" / ".fovea" / "provider-settings.json"
+    settings = ProviderSettings(path, legacy_path=legacy_path)
+    assert settings.is_enabled(AnalysisCapability.CAPTION)
+    assert path.read_text() == legacy_path.read_text()
+    settings.set_enabled(AnalysisCapability.CAPTION, False)
+    assert not ProviderSettings(path, legacy_path=legacy_path).is_enabled(AnalysisCapability.CAPTION)
+    assert ProviderSettings(legacy_path).is_enabled(AnalysisCapability.CAPTION)
+
+
 @pytest.mark.parametrize("invalid", ["invalid_toggle", "unavailable_provider", "invalid_json"])
 def test_invalid_config_is_rejected_without_replacing_the_file(tmp_path, invalid):
     path = tmp_path / "providers.json"

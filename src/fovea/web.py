@@ -144,7 +144,13 @@ class FoveaHTTPServer(ThreadingHTTPServer):
         self.collections: tuple[CollectionLocation, ...] = ()
         self.albums: tuple[CatalogAlbum, ...] = ()
         self.analysis = AnalysisController(state_directory)
-        self.providers = ProviderSettings(self.analysis.directory / "provider-settings.json")
+        self.providers = ProviderSettings(
+            self.analysis.directory / "provider-settings.json",
+            legacy_path=(
+                Path.home() / ".local" / "share" / "fovea" / "provider-settings.json"
+                if state_directory is None else None
+            ),
+        )
         super().__init__(address, handler)
 
     def server_close(self) -> None:
@@ -288,6 +294,8 @@ class SettingsHandler(BaseHTTPRequestHandler):
             return "An album selection is not in this catalog. Select albums from the current list."
         if form.get("catalog_closed") != ["yes"]:
             return "Close digiKam and confirm it is closed before running analysis."
+        if form.get("overwrite_existing", []) not in ([], ["yes"]):
+            return "The overwrite option is invalid. Select it using the checkbox."
 
         collections = {location.root_id: location for location in self.server.collections}
         roots = {}
@@ -312,6 +320,7 @@ class SettingsHandler(BaseHTTPRequestHandler):
             started = self.server.analysis.start(
                 path, roots, self.server.providers.enabled_configuration(),
                 album_ids=tuple(album.album_id for album in albums),
+                overwrite_existing=form.get("overwrite_existing") == ["yes"],
             )
         except (CatalogError, ModelProviderError) as error:
             return error.message
@@ -725,6 +734,9 @@ def _analysis_markup(
           {choices}
         </fieldset>""" if choices else ""
     checked = " checked" if submitted.get("catalog_closed") == ["yes"] else ""
+    overwrite_checked = (
+        " checked" if submitted.get("overwrite_existing") == ["yes"] else ""
+    )
     if progress["state"] == "idle" and not error:
         if not catalog_ready:
             progress = dict(progress, message="Select and test a readable catalog first.")
@@ -737,7 +749,7 @@ def _analysis_markup(
     return f"""
     <section class="status">
       <h2>Analysis providers</h2>
-      <p>Caption photos in the albums you select.</p>
+      <p>Caption photos and tag detected objects in the albums you select.</p>
       {toggles}
       <form method="post" action="{ANALYSIS_URL}">
         {token_input}
@@ -746,11 +758,22 @@ def _analysis_markup(
         <p class="help">
           Run installs missing Florence dependencies in a separate Fovea environment and
           downloads the pinned model. Photos stay local and unchanged. A database backup
-          is saved before filling empty digiKam captions; existing captions are preserved.
+          is saved before writing digiKam captions and tags such as florence/car.
+          Photos with existing captions are skipped unless you enable replacement below.
+        </p>
+        <label>
+          <input type="checkbox" name="overwrite_existing" value="yes"{overwrite_checked}
+            {run_disabled}>
+          Replace existing default captions and Florence tags
+        </label>
+        <p class="help">
+          Reanalyzes selected photos and replaces the x-default caption and florence tags,
+          including old florence-2 tag assignments. Other-language captions, titles,
+          manual tags, and other providers' tags are preserved.
         </p>
         <label>
           <input type="checkbox" name="catalog_closed" value="yes" required{checked}{run_disabled}>
-          I have closed digiKam and allow Fovea to fill empty catalog captions.
+          I have closed digiKam and allow Fovea to add captions and Florence tags.
         </label>
         <div id="analysis-run">
           <button name="action" value="run_analysis"{run_disabled} formnovalidate>
@@ -761,8 +784,9 @@ def _analysis_markup(
         {fields}
       </form>
       <p class="help">While running, this page refreshes every 3 seconds.
-        Provider choices are saved in ~/.local/share/fovea/provider-settings.json.
-        Backups and per-photo results are stored under ~/.local/share/fovea/runs/.</p>
+        Provider choices are saved in .fovea/provider-settings.json in the repository.
+        Backups and per-photo details are stored under .fovea/runs/.
+        The .fovea directory is ignored by Git.</p>
     </section>"""
 
 

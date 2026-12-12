@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fovea.models.contracts import AnalysisCapability, ProviderConfiguration, ProviderSelection
 from fovea.models.florence2 import (
@@ -13,7 +13,7 @@ SETTINGS_SCHEMA = "fovea-provider-settings-v1"
 
 
 class ProviderSettings:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, legacy_path: Optional[Path] = None) -> None:
         self.path = path
         self.configuration = ProviderConfiguration(assignments={
             AnalysisCapability.CAPTION: ProviderSelection(
@@ -22,17 +22,21 @@ class ProviderSettings:
                 revision=FLORENCE_MODEL_REVISION,
             ),
         })
+        save_new = False
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            data = {
-                "schema": SETTINGS_SCHEMA,
-                "enabled": {
-                    selection.provider: False
-                    for selection in self.configuration.assignments.values()
-                },
-            }
-            self._save(data)
+            save_new = True
+            if legacy_path is not None and legacy_path.is_file():
+                data = json.loads(legacy_path.read_text(encoding="utf-8"))
+            else:
+                data = {
+                    "schema": SETTINGS_SCHEMA,
+                    "enabled": {
+                        selection.provider: False
+                        for selection in self.configuration.assignments.values()
+                    },
+                }
         if not isinstance(data, dict) or data.get("schema") != SETTINGS_SCHEMA:
             raise ValueError("The provider toggle file has an unsupported schema.")
         enabled = data.get("enabled")
@@ -44,6 +48,8 @@ class ProviderSettings:
         ):
             raise ValueError("Provider toggles must be booleans for supported providers.")
         self.data = data
+        if save_new:
+            self._save(data)
 
     def is_enabled(self, capability: AnalysisCapability) -> bool:
         selection = self.configuration.selection_for(capability)

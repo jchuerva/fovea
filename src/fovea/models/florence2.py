@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, Mapping, Optional
 
 from fovea.models.contracts import (
     AnalysisCapability,
@@ -10,10 +10,14 @@ from fovea.models.contracts import (
 )
 from fovea.models.registry import ProviderRegistry
 
+if TYPE_CHECKING:
+    from PIL.Image import Image
+
 FLORENCE_PROVIDER_ID = "florence-2"
 FLORENCE_MODEL_ID = "microsoft/Florence-2-base-ft"
 FLORENCE_MODEL_REVISION = "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e"
 FLORENCE_CAPTION_TASK = "<MORE_DETAILED_CAPTION>"
+FLORENCE_DETECTION_TASK = "<OD>"
 RAW_SUFFIXES = frozenset(
     {".arw", ".cr2", ".cr3", ".dng", ".nef", ".nrw", ".orf", ".pef", ".raf", ".rw2", ".srw"}
 )
@@ -29,10 +33,11 @@ CAPTION_TASKS = frozenset(
 @dataclass(frozen=True)
 class RuntimeCaption:
     text: str
+    tags: list[str]
     diagnostics: Dict[str, object]
 
 
-def load_rgb_image(source_path: str):
+def load_rgb_image(source_path: str) -> "Image":
     """Decode Pillow formats, HEIC/HEIF via pillow-heif, and camera RAW via rawpy."""
     from PIL import Image, ImageOps
 
@@ -69,8 +74,27 @@ class Florence2Runtime:
         num_beams: int,
     ) -> RuntimeCaption:
         self._load()
-        image = load_rgb_image(source_path)
-        image_size = image.size
+        with load_rgb_image(source_path) as image:
+            caption = self._generate(image, task_prompt, max_new_tokens, num_beams)
+            if not isinstance(caption, str) or not caption.strip():
+                raise RuntimeError("Florence-2 returned no caption text")
+            detections = self._generate(image, FLORENCE_DETECTION_TASK, 1024, num_beams)
+        return RuntimeCaption(
+            text=caption.strip(),
+            tags=_object_tags(detections),
+            diagnostics={
+                "runtime": "transformers",
+                "device": self._device,
+                "task_prompt": task_prompt,
+                "detection_task": FLORENCE_DETECTION_TASK,
+                "max_new_tokens": max_new_tokens,
+                "num_beams": num_beams,
+            },
+        )
+
+    def _generate(
+        self, image: "Image", task_prompt: str, max_new_tokens: int, num_beams: int,
+    ) -> object:
         inputs = self._processor(
             text=task_prompt,
             images=image,
@@ -102,21 +126,9 @@ class Florence2Runtime:
         parsed = self._processor.post_process_generation(
             generated_text,
             task=task_prompt,
-            image_size=image_size,
+            image_size=image.size,
         )
-        caption = parsed.get(task_prompt)
-        if not isinstance(caption, str) or not caption.strip():
-            raise RuntimeError("Florence-2 returned no caption text")
-        return RuntimeCaption(
-            text=caption.strip(),
-            diagnostics={
-                "runtime": "transformers",
-                "device": self._device,
-                "task_prompt": task_prompt,
-                "max_new_tokens": max_new_tokens,
-                "num_beams": num_beams,
-            },
-        )
+        return parsed.get(task_prompt)
 
     def _load(self) -> None:
         if self._model is not None:
@@ -197,7 +209,7 @@ class Florence2CaptionProvider:
         if not runtime_caption.text.strip():
             raise RuntimeError("Florence-2 returned an empty caption")
         return ProviderOutput(
-            data={"caption": runtime_caption.text.strip()},
+            data={"caption": runtime_caption.text.strip(), "tags": runtime_caption.tags},
             diagnostics={
                 **runtime_caption.diagnostics,
                 "model_id": self.selection.model_id,
@@ -212,6 +224,17 @@ def register_florence_provider(registry: ProviderRegistry) -> None:
         {AnalysisCapability.CAPTION},
         Florence2CaptionProvider,
     )
+
+
+def _object_tags(detections: object) -> list[str]:
+    labels = detections.get("labels") if isinstance(detections, Mapping) else None
+    if not isinstance(labels, list) or any(not isinstance(label, str) for label in labels):
+        raise RuntimeError("Florence-2 returned invalid object detection labels")
+    normalized = (" ".join(label.lower().split()) for label in labels)
+    return list(dict.fromkeys(
+        label for label in normalized
+        if label not in {"", ".", ".."} and "/" not in label and "\\" not in label
+    ))
 
 
 def _bounded_integer(

@@ -34,6 +34,7 @@ def write_empty_caption(
     provider: str = "",
     tags: Sequence[str] = (),
     album_id: Optional[int] = None,
+    overwrite_existing: bool = False,
 ) -> bool:
     if not caption.strip():
         raise ValueError("Florence returned an empty caption.")
@@ -50,11 +51,12 @@ def write_empty_caption(
             album_id is not None and source[1] != album_id
         ):
             raise ValueError("A photo changed in the catalog during analysis. Run again.")
-        if tags:
-            _assign_provider_tags(connection, image_id, provider, tags)
-        if has_caption(connection, image_id):
-            connection.commit()
+        if not overwrite_existing and has_caption(connection, image_id):
             return False
+        if tags or overwrite_existing:
+            _assign_provider_tags(
+                connection, image_id, provider, tags, replace_existing=overwrite_existing,
+            )
         default = connection.execute(
             "SELECT id FROM ImageComments "
             "WHERE imageid = ? AND type = 1 AND language = 'x-default' "
@@ -64,8 +66,9 @@ def write_empty_caption(
         timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         if default is not None:
             connection.execute(
-                "UPDATE ImageComments SET comment = ?, date = ? WHERE id = ?",
-                (caption, timestamp, default[0]),
+                "UPDATE ImageComments SET comment = ?, date = ? "
+                "WHERE imageid = ? AND type = 1 AND language = 'x-default'",
+                (caption, timestamp, image_id),
             )
         else:
             connection.execute(
@@ -81,6 +84,7 @@ def write_empty_caption(
 
 def _assign_provider_tags(
     connection: sqlite3.Connection, image_id: int, provider: str, tags: Sequence[str],
+    *, replace_existing: bool = False,
 ) -> None:
     def valid_segment(value):
         return (
@@ -114,7 +118,22 @@ def _assign_provider_tags(
         cursor = connection.execute("INSERT INTO Tags (pid, name) VALUES (?, ?)", (parent, name))
         return cursor.lastrowid
 
-    parent = tag_id(0, provider.strip())
+    namespace = "florence" if provider.strip() == "florence-2" else provider.strip()
+    if replace_existing:
+        legacy_namespace = "florence-2" if namespace == "florence" else namespace
+        parents = connection.execute(
+            "SELECT id FROM Tags WHERE pid = 0 AND name IN (?, ?)",
+            (namespace, legacy_namespace),
+        ).fetchall()
+        for (parent_id,) in parents:
+            connection.execute(
+                "DELETE FROM ImageTags WHERE imageid = ? AND "
+                "(tagid = ? OR tagid IN (SELECT id FROM TagsTree WHERE pid = ?))",
+                (image_id, parent_id, parent_id),
+            )
+    if not tags:
+        return
+    parent = tag_id(0, namespace)
     for name in dict.fromkeys(tag.strip() for tag in tags):
         child = tag_id(parent, name)
         if connection.execute(

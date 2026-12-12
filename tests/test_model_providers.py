@@ -2,9 +2,11 @@ import json
 import os
 import time
 from datetime import datetime, timezone
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
+from fovea.models import florence2
 from fovea.models import (
     AnalysisResult,
     AnalysisCapability,
@@ -67,6 +69,7 @@ class FakeFlorenceRuntime:
         )
         return RuntimeCaption(
             text="A person standing beside a bicycle.",
+            tags=["person", "bicycle"],
             diagnostics={"runtime": "fake", "device": "test"},
         )
 
@@ -193,7 +196,43 @@ def test_florence_adapter_maps_caption_request_without_model_download():
         }
     ]
     assert output.data["caption"] == "A person standing beside a bicycle."
+    assert output.data["tags"] == ["person", "bicycle"]
     assert output.diagnostics["model_revision"] == "explicit-model-revision"
+
+
+@pytest.mark.parametrize(("labels", "expected_tags"), [
+    ([" Car ", "car", "Traffic  Light", "", "scene/road", ".."], ["car", "traffic light"]),
+    ([], []),
+])
+def test_florence_runs_caption_and_object_detection_on_the_same_photo(
+    monkeypatch, labels, expected_tags,
+):
+    runtime = florence2.Florence2Runtime(
+        ProviderSelection("florence-2", FLORENCE_MODEL_ID, "test-revision"),
+    )
+    image = MagicMock()
+    image.__enter__.return_value = image
+    load_image = Mock(return_value=image)
+    monkeypatch.setattr(florence2, "load_rgb_image", load_image)
+    monkeypatch.setattr(runtime, "_load", Mock())
+
+    def generate(source, task, max_tokens, beams):
+        assert source is image
+        if task == FLORENCE_CAPTION_TASK:
+            return "A car passing a traffic light."
+        assert task == "<OD>"
+        return {"bboxes": [[0, 0, 1, 1] for _ in labels], "labels": labels}
+
+    run_task = Mock(side_effect=generate)
+    monkeypatch.setattr(runtime, "_generate", run_task)
+    result = runtime.caption(
+        "/isolated/photo.jpg", FLORENCE_CAPTION_TASK, max_new_tokens=256, num_beams=3,
+    )
+
+    load_image.assert_called_once_with("/isolated/photo.jpg")
+    assert [call.args[1] for call in run_task.call_args_list] == [FLORENCE_CAPTION_TASK, "<OD>"]
+    assert result.text == "A car passing a traffic light."
+    assert result.tags == expected_tags
 
 
 def test_analysis_result_round_trip_preserves_provenance():

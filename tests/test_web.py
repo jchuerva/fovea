@@ -221,6 +221,8 @@ def test_settings_enables_and_runs_catalog_analysis_without_a_terminal(
     with urlopen(analysis_request(settings_server, "enable_provider", token)) as response:
         body = response.read().decode()
     assert "Disable Florence analysis" in body
+    assert 'name="overwrite_existing" value="yes"\n' in body
+    assert ".fovea/runs/" in body
     assert "location ready" in body
     assert 'value="run_analysis" disabled' not in body
     assert 'value="run_analysis" formnovalidate' in body
@@ -242,8 +244,15 @@ def test_settings_enables_and_runs_catalog_analysis_without_a_terminal(
         pass
     start.assert_called_once_with(
         caption_catalog.database_path, dict(caption_catalog.config.album_root_paths),
-        enabled_caption_configuration, album_ids=(4, 2),
+        enabled_caption_configuration, album_ids=(4, 2), overwrite_existing=False,
     )
+    start.reset_mock()
+    with urlopen(analysis_request(
+        settings_server, "run_analysis", token, catalog_token=catalog_token,
+        catalog_closed="yes", album_id=["2", "4"], overwrite_existing="yes",
+    )):
+        pass
+    assert start.call_args.kwargs["overwrite_existing"] is True
     with urlopen(f"{settings_server}/settings") as response:
         assert "Catalog is readable" in response.read().decode()
 

@@ -32,11 +32,31 @@ from fovea.models import (
 )
 from fovea.models.florence2 import register_florence_provider
 
+DEFAULT_STATE_DIRECTORY = Path(__file__).resolve().parents[2] / ".fovea"
+
 
 def _photo_name(row) -> str:
     # Catalog-relative (album path + file name), never the absolute local path.
     album = str(row["album_relative_path"]).rstrip("/")
     return f"{album}/{row['name']}"
+
+
+def _photo_details(row, roots: Dict[int, Path], source: Optional[Path]) -> Dict[str, Any]:
+    # These paths are stored only in private run records, not public model output.
+    return {
+        "source_reference": f"fovea:catalog:image:{row['image_id']}",
+        "photo": _photo_name(row),
+        "file_name": row["name"],
+        "album_id": row["album_id"],
+        "album_path": row["album_relative_path"],
+        "collection_id": row["album_root"],
+        "collection_path": str(roots[row["album_root"]]),
+        "source_path": str(source) if source is not None else None,
+        "expected_source_path": str(
+            roots[row["album_root"]] / row["album_relative_path"].lstrip("/") / row["name"]
+        ),
+        "file_extension": Path(row["name"]).suffix.lower(),
+    }
 
 
 def _exception_type(error: Exception) -> str:
@@ -59,6 +79,9 @@ def run_catalog(job_path: Path) -> None:
     database_path = Path(job["database_path"])
     roots = {int(key): Path(value) for key, value in job["roots"].items()}
     album_ids = tuple(job["album_ids"])
+    overwrite_existing = job.get("overwrite_existing", False)
+    if not isinstance(overwrite_existing, bool):
+        raise ValueError("The overwrite option must be a boolean.")
     if not album_ids:
         raise ValueError("No albums were selected for analysis.")
     progress_path = job_path.parent / "progress.json"
@@ -93,14 +116,18 @@ def run_catalog(job_path: Path) -> None:
         for row in rows:
             image_id = row["image_id"]
             source = sources.get(image_id)
-            if image_id in existing:
+            details = _photo_details(row, roots, source)
+            if image_id in existing and not overwrite_existing:
                 progress["skipped"] += 1
+                save_json(job_path.parent / f"image-{image_id}.json", {
+                    **details, "status": "skipped", "reason": "existing_caption",
+                })
             elif source is None:
                 progress["failed"] += 1
                 progress["message"] = "A cataloged photo is unavailable or outside its collection."
                 save_json(job_path.parent / f"image-{image_id}.error.json", {
-                    "source_reference": f"fovea:catalog:image:{image_id}",
-                    "photo": _photo_name(row),
+                    **details,
+                    "status": "failed",
                     "category": "unresolved_source",
                     "message": progress["message"],
                 })
@@ -125,26 +152,30 @@ def run_catalog(job_path: Path) -> None:
                         raise ValueError("The provider returned no caption.")
                     if not isinstance(tags, (list, tuple)):
                         raise ValueError("The provider returned an invalid tag list.")
-                    save_json(job_path.parent / f"image-{image_id}.json", result.to_dict())
                     written = write_empty_caption(
                         database_path, image_id=image_id, fingerprint=row["unique_hash"],
                         caption=caption, provider=result.provider, tags=tags,
                         album_id=row["album_id"],
+                        overwrite_existing=overwrite_existing,
                     )
+                    save_json(job_path.parent / f"image-{image_id}.json", {
+                        **result.to_dict(), **details,
+                        "status": "written" if written else "skipped",
+                    })
                     if written:
                         progress["completed"] += 1
                         progress["caption"] = str(result.data["caption"])
                     else:
                         progress["skipped"] += 1
-                except (ModelProviderError, OSError, ValueError, KeyError) as error:
+                except (ModelProviderError, sqlite3.Error, OSError, ValueError, KeyError) as error:
                     progress["failed"] += 1
                     progress["message"] = (
                         error.message if isinstance(error, ModelProviderError)
                         else "A photo could not be analyzed. Check its format and read access."
                     )
                     save_json(job_path.parent / f"image-{image_id}.error.json", {
-                        "source_reference": f"fovea:catalog:image:{image_id}",
-                        "photo": _photo_name(row),
+                        **details,
+                        "status": "failed",
                         "category": (
                             error.code.value if isinstance(error, ModelProviderError)
                             else "photo_analysis_failed"
@@ -152,20 +183,22 @@ def run_catalog(job_path: Path) -> None:
                         "message": progress["message"],
                         # Type names only: exception messages can contain private paths.
                         "exception_type": _exception_type(error),
-                        "file_extension": source.suffix.lower(),
                     })
             save_json(progress_path, progress)
     progress["state"] = "completed"
     progress["message"] = (
         "Finished. Some photos could not be analyzed; check their format and collection access."
-        if progress["failed"] else "Finished. Existing captions were preserved."
+        if progress["failed"] else (
+            "Finished. Default captions and Florence tags were replaced."
+            if overwrite_existing else "Finished. Existing captions were preserved."
+        )
     )
     save_json(progress_path, progress)
 
 
 class AnalysisController:
     def __init__(self, state_directory: Optional[Path] = None) -> None:
-        self.directory = state_directory or Path.home() / ".local" / "share" / "fovea"
+        self.directory = state_directory if state_directory is not None else DEFAULT_STATE_DIRECTORY
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._process: Optional[subprocess.Popen] = None
@@ -203,10 +236,12 @@ class AnalysisController:
 
     def start(
         self, database_path: Path, roots: Dict[int, Path], configuration: ProviderConfiguration,
-        *, album_ids: Tuple[int, ...],
+        *, album_ids: Tuple[int, ...], overwrite_existing: bool = False,
     ) -> bool:
         if not album_ids:
             raise ValueError("Select at least one album to analyze.")
+        if not isinstance(overwrite_existing, bool):
+            raise ValueError("The overwrite option must be a boolean.")
         registry = ProviderRegistry()
         register_florence_provider(registry)
         registry.validate(configuration)
@@ -222,6 +257,7 @@ class AnalysisController:
                 "database_path": str(database_path),
                 "roots": {str(key): str(value) for key, value in roots.items()},
                 "album_ids": album_ids,
+                "overwrite_existing": overwrite_existing,
                 "provider_configuration": configuration.to_dict(),
             })
             self._status = {
