@@ -36,6 +36,11 @@ The repository's `.gitignore` excludes `.fovea/`.
 - Model: `microsoft/Florence-2-base-ft`
 - Revision: `f6c1a25888ffc1d945ee8a1a77ac833c7303d46e`
 
+Before changing the default, compare it with
+[Florence-2-large-ft](https://huggingface.co/microsoft/Florence-2-large-ft) and
+[Florence-2-base-PromptGen-v2.0](https://huggingface.co/MiaoshouAI/Florence-2-base-PromptGen-v2.0)
+on the same photos. Compare caption and tag quality, latency, and peak memory.
+
 The settings workflow is the normal way to run Florence. For an optional
 single-photo diagnostic, install [uv](https://docs.astral.sh/uv/getting-started/installation/)
 and run:
