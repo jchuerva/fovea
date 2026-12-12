@@ -1,7 +1,8 @@
 # Fovea validation plan
 
-The [CLI workflow](../openspec/changes/add-cli-analysis-workflow/proposal.md)
-is specified but not implemented yet. Its checks below are **NOT RUN**.
+The functional checks for the
+[CLI workflow](../openspec/changes/add-cli-analysis-workflow/proposal.md)
+below are **NOT RUN**.
 Historical model smoke evidence is retained separately and does not validate
 the new selection, review, or recovery behavior.
 

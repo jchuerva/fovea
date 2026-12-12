@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fovea.caption import _source_fingerprint
 from fovea.catalog.captions import (
-    _assign_provider_tags, assign_tag_path, backup_catalog, validate_caption_schema,
+    assign_florence_tags, assign_tag_path, backup_catalog, validate_caption_schema,
     validate_tag_schema,
 )
 from fovea.catalog.discovery import _resolve_source, load_album_photos
@@ -290,8 +290,8 @@ class CatalogApplication:
                             "VALUES (?,1,'x-default','',?,?)", (image_id, date, value),
                         )
                 else:
-                    _assign_provider_tags(
-                        write, image_id, "florence-2", value,
+                    assign_florence_tags(
+                        write, image_id, value,
                         replace_existing=policy is Policy.REPLACE,
                     )
                 assign_tag_path(write, image_id, MARKERS[output])

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fovea"
 version = "0.1.0"
-description = "Local read-only digiKam catalog discovery and analysis service"
+description = "Local photo analysis and reviewable metadata for digiKam catalogs"
 requires-python = ">=3.9"
 dependencies = ["PyYAML>=6,<7"]
 

@@ -93,10 +93,11 @@ def test_conflict_and_rollback_leave_target_metadata_intact(caption_catalog, tmp
 
 def test_replace_tags_preserves_caption_marker_and_legacy_definitions(caption_catalog, tmp_path):
     path = caption_catalog.database_path
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript("""
             INSERT INTO Tags VALUES (3,0,'florence-2'), (4,3,'legacy');
-            INSERT INTO ImageTags VALUES (16,4);
+            INSERT INTO Tags VALUES (5,0,'OtherProvider'), (6,5,'car');
+            INSERT INTO ImageTags VALUES (16,4), (10,4), (16,6);
         """)
     candidate = select(caption_catalog, tags=Policy.REPLACE)[0]
     app = application.CatalogApplication(catalog_identity(path), tmp_path)
@@ -109,10 +110,36 @@ def test_replace_tags_preserves_caption_marker_and_legacy_definitions(caption_ca
     after = select(caption_catalog)[0].before
     assert after["caption"]["marker"]
     assert after["tags"]["paths"] == [["florence", "wheel"]]
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection:
         assert connection.execute("SELECT name FROM Tags WHERE id=4").fetchone()[0] == "legacy"
+        assert connection.execute(
+            "SELECT imageid, tagid FROM ImageTags WHERE tagid IN (2,4,6) ORDER BY imageid, tagid"
+        ).fetchall() == [(10, 4), (16, 2), (16, 6)]
     photo = tags[0]
     roots = application.source_roots(path, (photo["collection_id"],))
     application.resolve_photo(roots, photo).write_bytes(b"changed")
     with pytest.raises(application.ApplicationConflict, match="Source contents changed"):
         app.apply(*tags)
+
+
+def test_replace_caption_preserves_translation_title_and_tags(caption_catalog, tmp_path):
+    path = caption_catalog.database_path
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.executescript("""
+            UPDATE ImageComments SET comment='Old caption' WHERE imageid=16;
+            INSERT INTO ImageComments (imageid, type, language, author, comment)
+                VALUES (16, 1, 'es', '', 'Keep translation'),
+                       (16, 3, 'x-default', '', 'Keep title');
+        """)
+    candidate = select(caption_catalog, caption=Policy.REPLACE, tags=Policy.OFF)[0]
+    app = application.CatalogApplication(catalog_identity(path), tmp_path)
+    assert app.apply(*prepared_output(
+        caption_catalog, candidate, "caption", Policy.REPLACE, "New caption",
+    ))
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT comment FROM ImageComments WHERE imageid=16 ORDER BY id"
+        ).fetchall() == [("New caption",), ("Keep translation",), ("Keep title",)]
+        assert connection.execute(
+            "SELECT imageid FROM ImageTags WHERE tagid=2"
+        ).fetchall() == [(16,)]

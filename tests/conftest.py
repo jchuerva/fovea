@@ -150,13 +150,3 @@ def caption_catalog(catalog_fixture):
             ("volumeid:?" + urlencode({"path": str(root)}),),
         )
     return catalog_fixture
-
-
-@pytest.fixture
-def enabled_caption_configuration(tmp_path):
-    from fovea.models import AnalysisCapability
-    from fovea.models.settings import ProviderSettings
-
-    settings = ProviderSettings(tmp_path / "providers.json")
-    settings.set_enabled(AnalysisCapability.CAPTION, True)
-    return settings.enabled_configuration()

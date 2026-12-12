@@ -30,7 +30,7 @@ Validation commands below describe intended checks, not evidence that they ran. 
 
 ## 7. Remove superseded web configuration and orchestration
 
-- [ ] 7.1 Remove `web.py`, the web-only `AnalysisController` machinery, obsolete JSON toggle configuration and migration code, and their exclusively web-specific tests/documentation. Retain or move relevant catalog/runtime assertions into their owning test modules, preserve `fovea-caption`, and leave private historical files untouched. Verify no active entry points/imports reference removed modules, no supported usage requires an HTTP server, and all documentation links and CLI help remain coherent.
+- [x] 7.1 Remove `web.py`, the web-only `AnalysisController` machinery, obsolete JSON toggle configuration and migration code, and their exclusively web-specific tests/documentation. Retain or move relevant catalog/runtime assertions into their owning test modules, preserve `fovea-caption`, and leave private historical files untouched. Verify no active entry points/imports reference removed modules, no supported usage requires an HTTP server, and all documentation links and CLI help remain coherent.
 
 ## 8. Integration verification and manual handoff
 
