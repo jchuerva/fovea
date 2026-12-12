@@ -18,7 +18,7 @@ Validation commands below describe intended checks, not evidence that they ran. 
 
 ## 4. Durable reviewable result storage
 
-- [ ] 4.1 Add a small versioned JSON run store containing target/source/model identity, original suggestions, independent approved values, write preconditions, prepared attempts, receipts, and errors. Implement atomic durable updates, bounded run-path validation, a single-writer lock, compatible pending-result lookup, and explicit legacy/malformed-record handling with no automatic cleanup. Add focused tests for interrupted saves, invalid approval types, null versus empty tags, pending-result reuse, competing writers, changed approvals, and preservation of legacy files; verify files remain readable and no unsaved output is reported as durable.
+- [x] 4.1 Add a small versioned JSON run store containing target/source/model identity, original suggestions, independent approved values, write preconditions, prepared attempts, receipts, and errors. Implement atomic durable updates, bounded run-path validation, a single-writer lock, compatible pending-result lookup, and explicit legacy/malformed-record handling with no automatic cleanup. Add focused tests for interrupted saves, invalid approval types, null versus empty tags, pending-result reuse, competing writers, changed approvals, and preservation of legacy files; verify files remain readable and no unsaved output is reported as durable.
 
 ## 5. Catalog selection and safe independent application
 
