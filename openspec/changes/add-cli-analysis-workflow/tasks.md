@@ -10,7 +10,7 @@ Validation commands below describe intended checks, not evidence that they ran. 
 
 ## 2. YAML configuration and CLI argument definitions
 
-- [ ] 2.1 Add typed configuration and argument parsing with defaults < YAML < explicit CLI precedence, the absolute catalog path, exact/all-album selection, a single allowlisted model, enable/disable flags, and independent output policies. Add the safe YAML dependency and lock update, track `settings.example.yaml`, and ignore `settings.yaml`. Keep the existing entry point until step 6. Add focused tests for CLI-only invocation, precedence, unchanged YAML, quoted off values, disabled defaults, invalid types/models/paths/album choices, and unknown fields; verify through those tests when execution is authorized.
+- [x] 2.1 Add typed configuration and argument parsing with defaults < YAML < explicit CLI precedence, the absolute catalog path, exact/all-album selection, a single allowlisted model, enable/disable flags, and independent output policies. Add the safe YAML dependency and lock update, track `settings.example.yaml`, and ignore `settings.yaml`. Keep the existing entry point until step 6. Add focused tests for CLI-only invocation, precedence, unchanged YAML, quoted off values, disabled defaults, invalid types/models/paths/album choices, and unknown fields; verify through those tests when execution is authorized.
 
 ## 3. Independent catalog-agnostic inference outputs
 
