@@ -1,5 +1,10 @@
 # Proposal
 
+> Historical scope: [add-cli-analysis-workflow](../add-cli-analysis-workflow/proposal.md)
+> replaces the connection-check UI and operator subtree selection with CLI
+> validation and exact/all-album selection. Read-only discovery and source
+> containment remain required.
+
 ## Why
 
 Fovea needs a verified way to discover photos already represented in a digiKam catalog without modifying the catalog, original media, or unrelated files. Establishing this read-only boundary first gives later model workflows a safe, stable source of media and prevents catalog assumptions from becoming implementation bugs.

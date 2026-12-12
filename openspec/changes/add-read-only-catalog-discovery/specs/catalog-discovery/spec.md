@@ -1,5 +1,10 @@
 # Spec Delta
 
+> Historical contract: [add-cli-analysis-workflow](../../../add-cli-analysis-workflow/proposal.md)
+> supersedes the settings UI, ephemeral operator configuration, and subtree
+> selection requirements below. Read-only catalog access and source protection
+> remain applicable to the CLI.
+
 ## Purpose
 
 Lets Fovea discover photos from an existing digiKam catalog through a safe, read-only boundary that future analysis workflows can reuse.
