@@ -1,50 +1,33 @@
 # Fovea documentation
 
-Fovea is a Python service for analyzing cataloged photos and videos and providing semantic search. It preserves the existing media catalog as the source of truth and includes a web UI for configuring and monitoring background analysis.
+Fovea is a Python CLI for local Florence-2 captions and object
+tags on cataloged photos. Configure it with YAML or CLI flags. Generated
+suggestions can be reviewed before applying them to digiKam.
 
-## What Fovea owns
+The [README](../README.md) describes the configuration and commands.
 
-- Discovering already-cataloged photos and videos.
-- Letting an operator configure the catalog database, catalog folders to include, worker concurrency, and discovery interval.
-- Starting, pausing, resuming, stopping, and skipping analysis work.
-- Reporting processing summaries and errors through the web UI.
-- Generating controlled tags and contextual descriptions.
-- Generating compatible image and text embeddings with MobileCLIP after the initial Florence-2 caption integration.
-- Sampling and analyzing video frames, then aggregating video-level results.
-- Recording which model and revision analyzed each source, and when.
-- Persisting versioned Fovea records in the existing catalog database after external writes are validated.
-- Building and maintaining a derived vector index.
-- Serving structured, semantic, hybrid, and similar-media search.
-- Configuring model providers independently for capabilities such as captions and embeddings.
+## Boundaries
 
-## What Fovea does not own
+- The catalog adapter selects photos and safely applies approved metadata.
+- The analyzer knows only source files, requested outputs, and model provenance.
+- Local JSON records preserve generated suggestions, approvals, and recoverable
+  application state without a second database.
+- Original media is read-only. The native catalog schema is never extended.
+- Captions and Florence tags have independent off, missing, and replace policies.
+- The three run-once operations are analyze, apply, and the complete automatic run.
 
-- Managing or replacing the media catalog.
-- Editing original pixels or publishing edited media.
-- Becoming a second authoritative media catalog.
-- Exposing database access or arbitrary filesystem paths over the network.
+No web UI, REST service, continuous watcher, video processing, embeddings, or
+search is part of this change. MobileCLIP and photo/video semantic search remain
+later work, not dependencies of the photo-caption workflow. See the
+[MobileCLIP comparison](MOBILECLIP_COMPARISON.md).
 
-## External contracts
+## Guides
 
-| Dependency | Fovea's contract |
-|---|---|
-| Catalog database | Read native catalog records. Use only native schema and namespaced Fovea properties for persistence. External writes remain a validation gate. |
-| Original media | Read-only input for approved analysis jobs. Media must never be modified during enrichment. |
-| Model providers | Configurable local inference providers. Record provider, model identity, revision, and source fingerprint with every reusable result. |
-| REST clients | Access catalog data, analysis, search, and job status without direct database access or arbitrary filesystem access. |
-
-See [Architecture](ARCHITECTURE.md), [Storage and index contract](STORAGE.md), [REST contract](API.md), and [Validation plan](VALIDATION.md).
-
-## Current status
-
-The constraints below are design intent, not evidence that the integration works:
-
-- Fovea is an all-Python service. Inference may run in a separately supervised Python process for failure and memory isolation; this does not introduce another application language.
-- Local configuration and resumable operational job state use JSON files for the initial version; the service is the single writer.
-- Active SQLite files remain on local SSD storage.
-- The native catalog schema is not modified.
-- Persisted embeddings are authoritative inputs to a disposable derived index.
-- A web UI and REST API provide configuration and operations.
-- Integrate Florence-2 first for captions, then MobileCLIP for image/text embeddings and semantic search across photos and sampled video frames. Provider and model selection remain configurable; runtime, variant, quality, and memory use need validation. See the [MobileCLIP comparison](MOBILECLIP_COMPARISON.md).
-- The worker limit, discovery interval, exact job recovery behavior, processed marker, taxonomy, frame sampling, index engine, API payloads, and authentication still need design and validation.
-- Validation against an isolated catalog has **not run**.
+- [Architecture](ARCHITECTURE.md): ownership and data flow.
+- [Catalog](CATALOG.md): selection, source safety, and permitted writes.
+- [Models](MODEL_PROVIDERS.md): Florence tasks, setup, and model comparisons.
+- [MobileCLIP candidates](MOBILECLIP_COMPARISON.md): future embedding-provider
+  options and target-hardware validation.
+- [Storage](STORAGE.md): review files, markers, application, and recovery.
+- [Validation](VALIDATION.md): planned checks and historical evidence.
+- [Roadmap](ROADMAP.md): current implementation steps and future work.
