@@ -1,6 +1,6 @@
 # MobileCLIP vs MobileCLIP2 comparison
 
-This document compares every released MobileCLIP and MobileCLIP2 variant for Fovea's planned image/text embedding provider ([roadmap milestone 3](ROADMAP.md)). It recommends a provisional candidate. **No variant, runtime, or concurrency default has been selected.** The final choice needs measurements on the target machine.
+This document compares every released MobileCLIP and MobileCLIP2 variant for Fovea's planned image/text embedding provider ([roadmap milestone 5](ROADMAP.md)). It recommends a provisional candidate. **No variant, runtime, or concurrency default has been selected.** The final choice needs measurements on the target machine.
 
 **Target host:** Mac mini M4 with 16 GB unified memory. Local, private processing; inference runs in a separately supervised worker.
 

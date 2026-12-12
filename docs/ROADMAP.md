@@ -1,6 +1,8 @@
 # Fovea roadmap
 
-**First milestone users can try:** select a cataloged photo in Fovea's local web UI and see a Florence-2 caption with its model revision and analysis time, without modifying the catalog or original media.
+**Current priority:** validate the YAML-configured CLI.
+Analyze photos, optionally review generated captions/tags, then safely
+apply approved output; `run` combines those stages.
 
 **Model integration order:** Florence-2 for captions first, then MobileCLIP for compatible image/text embeddings. Semantic search will cover photos and videos using photo and sampled-video-frame embeddings with matching text-query embeddings; MobileCLIP is not a native video-understanding model.
 
@@ -9,18 +11,33 @@ The milestones below are ordered by dependency, not by date. When a milestone me
 | Milestone | Status | Depends on | Done when |
 |---|---|---|---|
 | 1. Read-only catalog discovery | Done (2026-12-11, [#4](https://github.com/jchuerva/fovea/pull/4)) | An isolated digiKam catalog and test media | Fovea can locate photos already in the catalog, filter them to selected catalog folders, and resolve their files without scanning unrelated directories or modifying the catalog or originals. |
-| 2. Python model provider support | Ready to implement (next) | Representative test photos and the target Mac; no catalog dependency | A supervised Python worker can return a Florence-2 caption and model provenance. Configuration selects providers by capability and rejects unsupported assignments. Measure caption quality, latency, and peak memory on the target Mac before choosing worker defaults. |
-| 3. MobileCLIP embedding provider | Not started | 2 and representative isolated inputs | A supervised provider returns compatible image and text embeddings with explicit model revision, dimensions, and normalization. Test matching photo/text retrieval and reject incompatible embedding spaces. Measure quality, latency, and peak memory before choosing runtime, variant, or concurrency defaults; start from the candidates in the [MobileCLIP comparison](MOBILECLIP_COMPARISON.md). |
-| 4. First local photo workflow | Not started | 1 and 2; 3 is not required for captions | The local-only UI can set the catalog path and folder scope, run one photo, and show its caption, job status, and model provenance. Configuration and resumable job state are stored in service-owned JSON; analysis results are not written to the catalog. |
-| 5. Repeatable background processing | Not started | 4 | The operator can set a scan interval and safe worker limit, start, pause, resume, stop, or skip work, and see counts and redacted errors. An interrupted run recovers pending jobs safely; a worker failure leaves the UI available. |
-| 6. Durable analysis results | Not started | 4 and the catalog-write safety gates; 3 for embeddings | On an isolated catalog, verify safe namespaced writes, stable media identity, persistence and concurrent access, and backup and restore before enabling writes for real catalogs. Fovea can tell which source was processed, when, and by which model, and detect stale results without relying on a visible tag. |
-| 7. Cataloged video processing | Not started | 1, 3, and 5 | Extend read-only discovery to cataloged videos, define bounded frame sampling, and generate MobileCLIP frame embeddings with source/model provenance, timestamps, and parent-video references. Verify original videos remain unchanged and interrupted processing recovers safely; define video-level aggregation without treating MobileCLIP as a native video model. |
-| 8. Semantic photo and video search | Not started | 3, 6, and 7 | A text query returns cataloged photos and videos using compatible MobileCLIP embeddings, with matched-frame timestamps for videos. Validate retrieval quality and video ranking. The derived index can be rebuilt from stored embeddings without originals or inference, and tests cover deletion and interrupted rebuilds. |
+| 2. Florence captions and object tags | Prototype implemented; validation incomplete | Representative photos and the target Mac | The pinned model returns captions, labels, and provenance through a supervised worker. Quality, latency, and peak-memory acceptance remain explicit validation work. |
+| 3. CLI photo workflow | Implemented; validation incomplete | 1 and 2 | YAML/CLI settings, exact/all-album selection, independent output policies, and analyze/apply/run work without a web server. |
+| 4. Review and safe application | Implemented; validation incomplete | 3 and catalog-write safety checks | JSON results survive failed writes, edited approvals apply independently, and conflicts/crash replay preserve newer metadata without repeating inference. |
+| 5. MobileCLIP embedding provider | Not started | Stable photo workflow and representative isolated inputs | A provider returns compatible image/text embeddings with model provenance; retrieval quality and runtime limits are measured against candidates from the [MobileCLIP comparison](MOBILECLIP_COMPARISON.md). |
+| 6. Cataloged video processing | Not started | 1 and 5 | Bounded frame sampling retains timestamps and parent-video references, preserves originals, and recovers safely. |
+| 7. Semantic photo and video search | Not started | 5 and 6; separate storage/index design | Matching text-query embeddings return cataloged photos/videos, and a derived index can be rebuilt from durable compatible embeddings without re-inference. |
 
-See the [validation plan](VALIDATION.md#validation-gates) for acceptance evidence and blocking conditions. If external writes fail validation, keep Fovea read-only and revisit the storage design before enabling durable catalog results.
+See the [validation plan](VALIDATION.md#cli-validation-gates) for acceptance
+evidence. Failed safety checks block catalog application, not preservation of
+generated suggestions for review.
+
+## CLI implementation commits
+
+Follow the [new checklist](../openspec/changes/add-cli-analysis-workflow/tasks.md),
+with one commit per numbered step:
+
+1. Documentation and OpenSpec artifacts.
+2. YAML configuration and CLI argument definitions.
+3. Independent catalog-agnostic inference outputs.
+4. Durable reviewable JSON result storage.
+5. Catalog selection and safe independent application.
+6. Shared analyze/apply/run coordination and progress.
+7. Removal of superseded web configuration and orchestration.
+8. Cross-step integration coverage and manual validation handoff.
 
 ## How to use OpenSpec
 
 - Use this roadmap to decide **what to plan next**. Use an OpenSpec change for a bounded deliverable you can implement and verify; a milestone can take more than one change. Record prerequisites in the proposal, expected behavior in the spec, and implementation decisions in the design.
-- Milestone 2 is next: follow the [`add-python-model-provider-support` task checklist](../openspec/changes/add-python-model-provider-support/tasks.md) for Florence-2. Plan MobileCLIP as the next model integration in milestone 3. Milestones 3-8 are planning placeholders, not active changes.
-- Use Python, a local-only UI, and JSON operational state as inputs to the changes that need them, not as separate changes. Keep video analysis, embedding/search UI, additional providers beyond the planned Florence-2 and MobileCLIP integrations, and remote UI access out of the first photo workflow.
+- `add-cli-analysis-workflow` is the active direction. Earlier discovery and provider changes retain historical tasks and evidence, but their web-specific requirements are superseded.
+- Keep video, embeddings/search, additional models, continuous watching, and review UI work separate. Do not add another application database to implement the photo CLI.
