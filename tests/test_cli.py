@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -36,13 +37,16 @@ def result_file(cli_state, image_id=16):
 class FakeAnalyzer:
     def __init__(self, monkeypatch, *, on_request=None):
         self.requests = []
+        self.selections = []
         self.starts = 0
         self.on_request = on_request
         monkeypatch.setattr(workflow, "florence_runtime", self.runtime)
 
     @contextmanager
-    def runtime(self, state, directory):
+    def runtime(self, state, directory, selection=SELECTION):
         self.starts += 1
+        self.selections.append(selection)
+        self.selection = selection
         yield self
 
     def analyze(self, request):
@@ -52,7 +56,7 @@ class FakeAnalyzer:
             self.on_request(request)
         value = "Generated caption" if name == "caption" else ["car"]
         return AnalysisResult.from_provider(
-            request, SELECTION, ProviderOutput({name: value}), datetime.now(timezone.utc),
+            request, self.selection, ProviderOutput({name: value}), datetime.now(timezone.utc),
         )
 
 
@@ -267,3 +271,32 @@ def test_replay_after_catalog_commit_before_receipt_does_not_write_again(
     assert file_hash(caption_catalog.database_path) == committed
     assert len(list((cli_state[0] / "runs").glob("*/*.backup.db"))) == 1
     assert analyzer.requests == ["caption"] and analyzer.starts == 1
+
+
+def test_unknown_model_is_rejected_before_setup(caption_catalog, cli_state, monkeypatch, capsys):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--model", "other/m")
+    assert cli.main(["analyze", *args]) == 1
+    assert "Unsupported Florence model" in capsys.readouterr().err
+    assert not analyzer.starts and not (cli_state[0] / "runs").exists()
+
+
+def test_selected_model_is_recorded_and_results_are_not_reused_across_models(
+    caption_catalog, cli_state, monkeypatch,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence")
+    assert cli.main(["analyze", *args]) == 0
+    assert cli.main(["analyze", *args, "--model", "microsoft/Florence-2-large-ft"]) == 0
+    manifests = [
+        json.loads(path.read_text())["model"]
+        for path in sorted((cli_state[0] / "runs").glob("*/run.json"))
+    ]
+    assert {item["id"]: item["revision"] for item in manifests} == {
+        "microsoft/Florence-2-base-ft": "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e",
+        "microsoft/Florence-2-large-ft": "4a12a2b54b7016a48a22037fbd62da90cd566f2a",
+    }
+    assert [item.model_id for item in analyzer.selections] == [
+        "microsoft/Florence-2-base-ft", "microsoft/Florence-2-large-ft",
+    ]
+    assert analyzer.requests == ["caption", "tags"] * 2

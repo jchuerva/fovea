@@ -43,7 +43,7 @@ openspec validate add-cli-analysis-workflow --strict
 Future MobileCLIP validation starts from the
 [MobileCLIP comparison](MOBILECLIP_COMPARISON.md), including compatible
 photo/text embeddings, representative retrieval quality, latency, and peak
-memory on the 16 GB target.
+memory on the target Mac.
 
 Fixture results do not prove compatibility with every digiKam version.
 Use fake providers for automated workflow tests; model downloads and private
@@ -85,12 +85,11 @@ Reopening/rescanning a real digiKam catalog remains **NOT RUN**.
 
 ### Isolated CLI smoke evidence
 
-**Status: BLOCKED for production-memory acceptance**
+**Status: NOT RUN for production quality, latency, and peak-memory acceptance**
 
 - Runtime: macOS 27.2, ARM64, Python 3.9.6, PyTorch 2.7.1, Transformers 4.49.0,
   Pillow 11.1.0, and the MPS backend.
-- Host memory: 17,179,869,184 bytes (16 GB). The target memory budget is 8 GB,
-  so this smoke host cannot provide the required target-Mac evidence.
+- Host memory: 17,179,869,184 bytes.
 - Provider/model: `florence-2`, `microsoft/Florence-2-base-ft`, revision
   `f6c1a25888ffc1d945ee8a1a77ac833c7303d46e`.
 - Input: isolated 640x480 JPEG with SHA-256
@@ -105,8 +104,8 @@ Reopening/rescanning a real digiKam catalog remains **NOT RUN**.
   a brown door on the building behind the car."
 
 This verifies the isolated command and MPS smoke path, but it is not caption
-quality, latency, or peak-memory acceptance for the 8 GB target. Run the command
-on that target with several representative isolated photos, score caption
+quality, latency, or peak-memory acceptance. Run the command
+on the target Mac with several representative isolated photos, score caption
 quality, and record cold and steady-state latency plus peak RSS before selecting
 any production worker count. The implementation is bounded to one in-flight
 request; that safety limit is not a measured production concurrency default.
@@ -116,9 +115,9 @@ request; that safety limit is not a measured production concurrency default.
 - Lost review results, unsafe writes, or overwritten newer metadata block application.
 - A visible application marker is not proof that a result is current for a source/model.
 - JSON or backup failures must not be hidden behind a successful application report.
-- Worker concurrency that exceeds the verified memory budget blocks production use.
+- Worker concurrency that exceeds the verified memory limits blocks production use.
 - Lost manual metadata, corrupt catalogs, unbounded locks, or inability to restore from a consistent backup block production use.
-- A model that does not meet the verified memory, privacy, cost, or quality target must not be selected for production.
+- A model that does not meet the verified memory, privacy, cost, or quality requirements must not be selected for production.
 
 ## Required evidence
 

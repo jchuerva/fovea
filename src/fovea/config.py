@@ -6,7 +6,8 @@ from typing import Optional, Sequence, Tuple
 
 import yaml
 
-from fovea.models.florence2 import FLORENCE_MODEL_ID
+from fovea.models.contracts import AnalysisCapability
+from fovea.models.florence2 import FLORENCE_MODEL_ID, florence_model
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = PROJECT_DIRECTORY / "settings.yaml"
@@ -103,16 +104,20 @@ def load_settings(args: argparse.Namespace, *, default_config: Path = DEFAULT_CO
     enabled = florence.get("enabled", False)
     if type(enabled) is not bool:
         raise ValueError("florence.enabled must be a boolean.")
-    model = florence.get("model", FLORENCE_MODEL_ID)
-    if model != FLORENCE_MODEL_ID or (args.model is not None and args.model != FLORENCE_MODEL_ID):
-        raise ValueError(f"Only {FLORENCE_MODEL_ID} is supported.")
+    configured = florence.get("model", FLORENCE_MODEL_ID)
+    model = florence_model(args.model if args.model is not None else configured)
     caption = _policy(outputs.get("caption", "missing"), "caption")
     tags = _policy(outputs.get("tags", "missing"), "tags")
+    caption = _policy(args.caption, "caption") if args.caption is not None else caption
+    tags = _policy(args.tags, "tags") if args.tags is not None else tags
+    for name, policy in (("caption", caption), ("tags", tags)):
+        if policy is not Policy.OFF and AnalysisCapability(name) not in model.capabilities:
+            raise ValueError(f"{model.id} does not support {name}; set {name} to 'off'.")
     return Settings(
         database_path(args.database if args.database is not None else catalog.get("database")),
         None if args.all_albums else _album_ids(args.album_ids) if args.album_ids else albums,
         enabled if args.enabled is None else args.enabled,
-        FLORENCE_MODEL_ID,
-        _policy(args.caption, "caption") if args.caption is not None else caption,
-        _policy(args.tags, "tags") if args.tags is not None else tags,
+        model.id,
+        caption,
+        tags,
     )

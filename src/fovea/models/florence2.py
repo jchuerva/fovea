@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Mapping, Optional
 
@@ -13,10 +14,52 @@ if TYPE_CHECKING:
     from PIL.Image import Image
 
 FLORENCE_PROVIDER_ID = "florence-2"
-FLORENCE_MODEL_ID = "microsoft/Florence-2-base-ft"
-FLORENCE_MODEL_REVISION = "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e"
 FLORENCE_CAPTION_TASK = "<MORE_DETAILED_CAPTION>"
 FLORENCE_DETECTION_TASK = "<OD>"
+
+
+@dataclass(frozen=True)
+class FlorenceModel:
+    id: str
+    revision: str
+    capabilities: frozenset[AnalysisCapability]
+
+
+_ALL_CAPABILITIES = frozenset({AnalysisCapability.CAPTION, AnalysisCapability.TAGS})
+FLORENCE_MODELS: Dict[str, FlorenceModel] = {
+    model.id: model
+    for model in (
+        FlorenceModel(
+            "microsoft/Florence-2-base-ft",
+            "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e",
+            _ALL_CAPABILITIES,
+        ),
+        FlorenceModel(
+            "microsoft/Florence-2-large-ft",
+            "4a12a2b54b7016a48a22037fbd62da90cd566f2a",
+            _ALL_CAPABILITIES,
+        ),
+        # PromptGen documents <MORE_DETAILED_CAPTION> but not <OD>, so it is caption-only.
+        FlorenceModel(
+            "MiaoshouAI/Florence-2-base-PromptGen-v2.0",
+            "59b6e4bf75d0f3e8a6b1a14211f6a50fcdd48d63",
+            frozenset({AnalysisCapability.CAPTION}),
+        ),
+    )
+}
+FLORENCE_MODEL_ID = "microsoft/Florence-2-base-ft"
+FLORENCE_MODEL_REVISION = FLORENCE_MODELS[FLORENCE_MODEL_ID].revision
+
+
+def florence_model(model_id: str) -> FlorenceModel:
+    try:
+        return FLORENCE_MODELS[model_id]
+    except KeyError:
+        supported = ", ".join(FLORENCE_MODELS)
+        message = f"Unsupported Florence model '{model_id}'. Supported: {supported}."
+        raise ValueError(message) from None
+
+
 RAW_SUFFIXES = frozenset(
     {".arw", ".cr2", ".cr3", ".dng", ".nef", ".nrw", ".orf", ".pef", ".raf", ".rw2", ".srw"}
 )
@@ -177,6 +220,10 @@ class Florence2CaptionProvider:
             raise ValueError("Florence-2 supports only photo captions and object tags")
         if not request.source_path:
             raise ValueError("Florence-2 requires a local source path")
+        if request.capability not in florence_model(self.selection.model_id).capabilities:
+            raise ValueError(
+                f"{self.selection.model_id} does not support {request.capability.value}"
+            )
         tagging = request.capability is AnalysisCapability.TAGS
         default_task = FLORENCE_DETECTION_TASK if tagging else FLORENCE_CAPTION_TASK
         task_prompt = str(request.options.get("task_prompt", default_task))

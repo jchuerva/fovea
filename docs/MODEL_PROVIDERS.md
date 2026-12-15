@@ -1,7 +1,7 @@
 # Model providers
 
-Fovea currently uses the pinned Florence-2 model for photo captions and object
-tags. MobileCLIP is planned but is not available in Fovea yet; its provisional
+Fovea uses a pinned Florence-2 model for photo captions and object tags. The
+default is `microsoft/Florence-2-base-ft`; two alternatives are selectable. MobileCLIP is planned but is not available in Fovea yet; its provisional
 candidates are documented in the
 [MobileCLIP comparison](MOBILECLIP_COMPARISON.md).
 
@@ -30,15 +30,28 @@ The analyzer returns plain labels such as `car`. The catalog adapter owns
 `florence/car`, preservation rules, approvals, and completion markers. See
 [Storage and recovery](STORAGE.md) for private per-photo records and write retry.
 
-## Pinned model
+## Selectable models
 
-- Model: `microsoft/Florence-2-base-ft`
-- Revision: `f6c1a25888ffc1d945ee8a1a77ac833c7303d46e`
+Choose a model with `florence.model` in `settings.yaml` or `--model` on
+`analyze`/`run`; an explicit CLI value overrides YAML, which overrides the
+default. Unknown models are rejected before any setup. All models share the same
+Florence pipeline and are pinned to a Hugging Face revision.
 
-Before changing the default, compare it with
-[Florence-2-large-ft](https://huggingface.co/microsoft/Florence-2-large-ft) and
-[Florence-2-base-PromptGen-v2.0](https://huggingface.co/MiaoshouAI/Florence-2-base-PromptGen-v2.0)
-on the same photos. Compare caption and tag quality, latency, and peak memory.
+| Model | Revision | Tasks |
+|---|---|---|
+| `microsoft/Florence-2-base-ft` (default) | `f6c1a25888ffc1d945ee8a1a77ac833c7303d46e` | caption, tags |
+| `microsoft/Florence-2-large-ft` | `4a12a2b54b7016a48a22037fbd62da90cd566f2a` | caption, tags |
+| `MiaoshouAI/Florence-2-base-PromptGen-v2.0` | `59b6e4bf75d0f3e8a6b1a14211f6a50fcdd48d63` | caption only |
+
+PromptGen documents `<MORE_DETAILED_CAPTION>` (used for captions) but does not
+document `<OD>`, which Fovea uses for object tags. It is therefore allowlisted
+for captions only; selecting it with a tag policy other than `off` is rejected.
+It also offers `<GENERATE_TAGS>`, `<ANALYZE>`, and `<MIXED_CAPTION>`, which Fovea
+does not use.
+
+The selected model's ID and revision are recorded in each run and result.
+Pending or reviewable results from a different model or revision are not reused;
+analyzing again with another model creates new results.
 
 The existing single-photo diagnostic remains available:
 
