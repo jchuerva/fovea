@@ -6,7 +6,9 @@
   canonicalization, deduplication, clear failures, and no catalog access.
 - [x] 1.2 Save reviewable catalog-free v2 records with source SHA-256,
   independent output status, provenance, approvals, and durable writes.
-- [x] 1.3 Retain catalog-scope analyze and automatic run, configuration
+- [x] 1.3 Require direct paths for analyze; retain catalog-aware automatic run
+  and simplify caption/tag generation settings to on/off.
+- [x] 1.4 Retain configuration
   precedence, output policies, and safe compatible-result handling.
 
 ## 2. Application and Recovery
@@ -15,7 +17,7 @@
   resolve exactly one native target by canonical source path.
 - [x] 2.2 Verify source fingerprint and native identity; durably bind and
   prepare application preconditions before mutation, including safe retries.
-- [x] 2.3 Evaluate missing-mode eligibility at apply, and preserve manual
+- [x] 2.3 Apply generated direct-input outputs with missing-only safety and preserve manual
   approval, native metadata, backups, transactions, markers, and recovery.
 - [x] 2.4 Preserve existing catalog-scope record and apply compatibility.
 
@@ -24,5 +26,5 @@
 - [x] 3.1 Add isolated synthetic tests for recursive selection, no database
   reads, v2 records, source changes, review, and compatibility.
 - [x] 3.2 Add disposable fixture tests for exact/ambiguous/missing matches,
-  identity changes, missing-mode skips, conflicts, backup, and crash recovery.
+  identity changes, existing-metadata skips, conflicts, backup, and crash recovery.
 - [x] 3.3 Run automated checks and strict OpenSpec validation for this change.

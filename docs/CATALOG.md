@@ -10,7 +10,7 @@ Fovea reads the native digiKam SQLite database in read-only mode. The first supp
 
 If the optional `Settings` table contains `keyword = "DBVersion"` and its value, Fovea reports that value as a safe diagnostic. The fixture uses `fixture-1`; the adapter intentionally reports the tested schema contract separately from the digiKam database version.
 
-Catalog discovery is limited to catalog records. It uses `Images.status = 1`
+Catalog discovery for `run` is limited to catalog records. It uses `Images.status = 1`
 and `Images.category = 1` for the initial photo scope, and never scans album
 directories for unindexed files. Direct-input mode instead recursively scans
 supplied files and folders without reading a catalog; it can analyze files not
@@ -23,8 +23,8 @@ replaces the earlier operator folder-subtree selection with exact album IDs.
 Omitting `catalog.album_ids` selects all catalog albums. An explicit empty list
 or unknown IDs is an error, not an instruction to broaden the scope.
 
-Determine pending caption/tag work from catalog metadata and compatible local
-records before opening source files. Existing captions do not suppress tagging.
+For `run`, determine pending caption/tag work from catalog metadata before
+opening source files. Existing captions do not suppress tagging.
 Resolve only needed sources from catalog album-root, album, and filename fields;
 catalog-scope discovery never scans directories for unindexed media.
 
@@ -53,14 +53,13 @@ identity, and compares relevant metadata inside the transaction. A changed
 target is a conflict, not permission to overwrite. Titles, other-language
 captions, unrelated tags, other photos, and originals remain unchanged.
 
-For direct-input runs, `apply --run ID --database /absolute/path/to/digikam4.db`
+For direct-input results, `apply --run ID --database /absolute/path/to/digikam4.db`
 resolves the saved canonical source path to exactly one catalog photo, verifies
 identity and SHA-256, and captures preconditions at apply time. It must not
 guess by filename, hash, or ID. Missing or ambiguous matches and changed sources
-are not written. Missing-mode eligibility is checked at apply, so already
-existing metadata can cause a skip rather than a write. Direct-input caption
-`replace` refuses an existing nonempty `x-default` caption because its
-ownership is unknown and it may be manual.
+are not written. Already existing metadata can cause a safe skip rather than a
+write. Direct-input application preserves nonempty captions of unknown
+ownership and never removes existing tags.
 
 Close digiKam while applying results. See [Storage and recovery](STORAGE.md)
 and the [validation plan](VALIDATION.md).

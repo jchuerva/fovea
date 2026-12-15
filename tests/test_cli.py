@@ -27,13 +27,20 @@ def cli_state(tmp_path, monkeypatch):
 
 def generation_args(fixture, cli_state, *options):
     return [
+        "--config", str(cli_state[1]), *options,
+        str(fixture.config.album_root_paths[1] / "Other" / "other.jpg"),
+    ]
+
+
+def run_args(fixture, cli_state, *options):
+    return [
         "--config", str(cli_state[1]), "--database", str(fixture.database_path),
         "--album-id", "4", *options,
     ]
 
 
-def result_file(cli_state, image_id=16):
-    path, = (cli_state[0] / "runs").glob(f"*/image-{image_id}.json")
+def result_file(cli_state):
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
     return path
 
 
@@ -186,7 +193,7 @@ def test_direct_analysis_approved_result_applies_to_exact_catalog_source(
     assert analyzer.requests == ["caption"]
 
 
-def test_direct_analysis_missing_policy_preserves_existing_caption(
+def test_direct_analysis_on_generates_and_apply_preserves_existing_caption(
     caption_catalog, cli_state, monkeypatch,
 ):
     source = caption_catalog.config.album_root_paths[1] / "Trips" / "morning.jpg"
@@ -197,6 +204,7 @@ def test_direct_analysis_missing_policy_preserves_existing_caption(
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
     record = load_record(path)
+    assert record["generated"]["caption"] == "Generated caption"
     record["approved"]["caption"] = "Reviewed caption"
     workflow.save_json(path, record)
     assert cli.main([
@@ -216,10 +224,15 @@ def test_direct_replace_does_not_overwrite_unknown_caption(caption_catalog, cli_
     FakeAnalyzer(monkeypatch)
     assert cli.main([
         "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
-        "--caption", "replace", str(source),
+        str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
     record = load_record(path)
+    record["outputs"]["caption"]["policy"] = "replace"
+    manifest_path = path.parent / "run.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["settings"]["outputs"]["caption"] = "replace"
+    workflow.save_json(manifest_path, manifest)
     record["approved"]["caption"] = "Reviewed caption"
     workflow.save_json(path, record)
     before = file_hash(caption_catalog.database_path)
@@ -361,25 +374,26 @@ def test_disabled_and_off_outputs_require_no_runtime_or_run(
     caption_catalog, cli_state, monkeypatch,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = generation_args(caption_catalog, cli_state)
-    assert cli.main(["run", *args]) == 0
+    assert cli.main(["run", *run_args(caption_catalog, cli_state)]) == 0
     both_off = ["--enable-florence", "--caption", "off", "--tags", "off"]
-    assert cli.main(["analyze", *args, *both_off]) == 0
+    assert cli.main(["analyze", *generation_args(caption_catalog, cli_state, *both_off)]) == 0
     assert not analyzer.starts
     assert not (cli_state[0] / "runs").exists()
 
 
-def test_run_never_auto_approves_analyzed_output(caption_catalog, cli_state, monkeypatch, capsys):
+def test_catalog_run_does_not_consume_direct_input_review_file(
+    caption_catalog, cli_state, monkeypatch, capsys,
+):
     analyzer = FakeAnalyzer(monkeypatch)
     args = generation_args(caption_catalog, cli_state, "--enable-florence")
     assert cli.main(["analyze", *args]) == 0
     path = result_file(cli_state)
     initial = path.read_bytes()
     assert load_record(path)["approved"] == {"caption": None, "tags": None}
-    assert cli.main(["run", *args]) == 0
+    assert cli.main(["run", *run_args(caption_catalog, cli_state, "--enable-florence")]) == 0
     assert path.read_bytes() == initial
-    assert default_caption(caption_catalog) == ""
-    assert analyzer.starts == 1 and analyzer.requests == ["caption", "tags"]
+    assert default_caption(caption_catalog) == "Generated caption"
+    assert analyzer.starts == 2 and analyzer.requests == ["caption", "tags"] * 2
     output = capsys.readouterr().out
     assert "1 of 1 photos analyzed" in output and "\r" not in output
     assert "2 awaiting review" in output
@@ -392,9 +406,7 @@ def test_apply_uses_saved_policy_without_settings_or_runtime(
     analyzer = FakeAnalyzer(monkeypatch)
     with closing(sqlite3.connect(caption_catalog.database_path)) as connection, connection:
         connection.execute("UPDATE ImageComments SET comment='Old' WHERE imageid=16")
-    args = generation_args(
-        caption_catalog, cli_state, "--enable-florence", "--caption", "replace", "--tags", "off",
-    )
+    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
     assert cli.main(["analyze", *args]) == 0
     path = result_file(cli_state)
     record = load_record(path)
@@ -409,11 +421,13 @@ def test_apply_uses_saved_policy_without_settings_or_runtime(
     monkeypatch.setattr(workflow, "florence_runtime", unexpected)
     other = tmp_path / "other.db"
     other.touch()
-    apply = ["apply", "--run", path.parent.name]
-    assert cli.main([*apply, "--database", str(other)]) == 1
+    apply = [
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]
+    assert cli.main([*apply[:-1], str(other)]) == 1
     assert default_caption(caption_catalog) == "Old"
     assert cli.main(apply) == 0
-    assert default_caption(caption_catalog) == "Reviewed caption"
+    assert default_caption(caption_catalog) == "Old"
     assert analyzer.requests == ["caption"]
 
 
@@ -442,7 +456,7 @@ def test_source_edit_during_inference_rejects_generated_output(
         Path(request.source_path).write_bytes(b"changed")
 
     FakeAnalyzer(monkeypatch, on_request=change_source)
-    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
     assert cli.main(["run", *args]) == 1
     path = result_file(cli_state)
     record = load_record(path)
@@ -466,7 +480,9 @@ def test_analyze_edit_tags_then_apply_preserves_caption_and_originals(
     record["approved"]["tags"] = ["vehicle"]
     workflow.save_json(path, record)
 
-    assert cli.main(["apply", "--run", path.parent.name]) == 0
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 0
     restored = load_record(path)
     assert restored["generated"] == {"caption": "Generated caption", "tags": ["car"]}
     assert restored["outputs"]["tags"]["receipt"]
@@ -486,7 +502,7 @@ def test_automatic_run_applies_both_outputs_and_missing_mode_skips_completed_pho
     caption_catalog, cli_state, monkeypatch,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = generation_args(caption_catalog, cli_state, "--enable-florence")
+    args = run_args(caption_catalog, cli_state, "--enable-florence")
     assert cli.main(["run", *args]) == 0
     path = result_file(cli_state)
     record = load_record(path)
@@ -514,7 +530,7 @@ def test_persistent_write_failure_stops_generation_and_approved_result_can_retry
             CREATE TRIGGER fail_caption BEFORE UPDATE ON ImageComments
             WHEN NEW.imageid=16 BEGIN SELECT RAISE(ABORT, 'cannot write caption'); END
         """)
-    args = generation_args(caption_catalog, cli_state, "--enable-florence")
+    args = run_args(caption_catalog, cli_state, "--enable-florence")
     assert cli.main(["run", *args]) == 1
     path = result_file(cli_state)
     record = load_record(path)
@@ -537,7 +553,7 @@ def test_replay_after_catalog_commit_before_receipt_does_not_write_again(
     caption_catalog, cli_state, monkeypatch, retry_with,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
     save = workflow.save_json
 
     def fail_receipt(path, data):
@@ -612,7 +628,7 @@ def test_backup_is_consistent_and_restores_original_metadata(
     original_metadata = catalog_dump(caption_catalog.database_path)
     originals = {path: file_hash(path) for path in caption_catalog.original_files}
     FakeAnalyzer(monkeypatch)
-    assert cli.main(["run", *generation_args(caption_catalog, cli_state, "--enable-florence")]) == 0
+    assert cli.main(["run", *run_args(caption_catalog, cli_state, "--enable-florence")]) == 0
     assert catalog_dump(caption_catalog.database_path) != original_metadata
     backup, = result_file(cli_state).parent.glob("*.backup.db")
     with closing(sqlite3.connect(backup)) as connection:
@@ -634,7 +650,7 @@ def test_failed_backup_is_reported_and_leaves_catalog_unwritten(
         raise OSError("backup disk full")
 
     before = file_hash(caption_catalog.database_path)
-    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
     with monkeypatch.context() as patch:
         patch.setattr(application, "backup_catalog", fail_backup)
         assert cli.main(["run", *args]) == 1
@@ -665,7 +681,9 @@ def test_failed_json_write_is_reported_and_blocks_the_catalog_write(
         raise OSError("disk full")
 
     monkeypatch.setattr(workflow, "save_json", fail_save)
-    assert cli.main(["apply", "--run", path.parent.name]) == 1
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 1
     captured = capsys.readouterr()
     assert "Persistence failed" in captured.err and "disk full" in captured.err
     assert "1 applied" not in captured.out
@@ -700,7 +718,9 @@ def test_malformed_review_record_is_reported_and_not_applied(
     before = file_hash(caption_catalog.database_path)
     capsys.readouterr()
 
-    assert cli.main(["apply", "--run", path.parent.name]) == 1
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 1
     captured = capsys.readouterr()
     assert "result file" in captured.err and "0 applied" in captured.out
     assert "Failures: 1" in captured.out
@@ -713,7 +733,7 @@ def test_stop_after_preparation_replays_without_inference_or_overwriting_newer_m
     caption_catalog, cli_state, monkeypatch, retry_with, capsys,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
     with monkeypatch.context() as patch:
         def interrupted(self, *arguments, **options):
             raise KeyboardInterrupt
@@ -743,7 +763,7 @@ def test_stop_after_preparation_replay_applies_once_without_repeating_inference(
     caption_catalog, cli_state, monkeypatch, retry_with,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
     with monkeypatch.context() as patch:
         def interrupted(self, *arguments, **options):
             raise KeyboardInterrupt
@@ -761,10 +781,19 @@ def test_stop_after_preparation_replay_applies_once_without_repeating_inference(
 def test_replaced_catalog_blocks_apply_without_touching_either_file(
     caption_catalog, cli_state, monkeypatch, tmp_path,
 ):
-    _, _, path = analyzed_record(caption_catalog, cli_state, monkeypatch, "--tags", "off")
+    _, _, path = analyzed_record(caption_catalog, cli_state, monkeypatch)
     record = load_record(path)
     record["approved"]["caption"] = "Reviewed caption"
     workflow.save_json(path, record)
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 0
+    record = load_record(path)
+    record["approved"]["tags"] = ["car"]
+    workflow.save_json(path, record)
+    backups_before = {
+        backup: file_hash(backup) for backup in path.parent.glob("*.backup.db")
+    }
     database = caption_catalog.database_path
     replacement = tmp_path / "replacement.db"
     shutil.copy(database, replacement)
@@ -773,7 +802,11 @@ def test_replaced_catalog_blocks_apply_without_touching_either_file(
     assert database.stat().st_ino != old_inode
     before = file_hash(database)
 
-    assert cli.main(["apply", "--run", path.parent.name]) == 1
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 1
     assert file_hash(database) == before
-    assert default_caption(caption_catalog) == ""
-    assert not list(path.parent.glob("*.backup.db"))
+    assert default_caption(caption_catalog) == "Reviewed caption"
+    assert {
+        backup: file_hash(backup) for backup in path.parent.glob("*.backup.db")
+    } == backups_before

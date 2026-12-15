@@ -28,28 +28,36 @@ class Settings:
     tags: Policy
 
 
+OUTPUT_CHOICES = ("on", "off")
+
+
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Analyze cataloged photos with Florence.")
+    parser = argparse.ArgumentParser(description="Analyze photos with Florence.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, help_text in (
-        ("analyze", "Save suggestions without writing to digiKam."),
-        ("run", "Generate, save, and apply suggestions automatically."),
-    ):
-        command = commands.add_parser(name, help=help_text)
-        command.add_argument("--config", type=Path)
-        command.add_argument("--database")
-        albums = command.add_mutually_exclusive_group()
-        albums.add_argument("--album-id", action="append", type=int, dest="album_ids")
-        albums.add_argument("--all-albums", action="store_true")
-        enabled = command.add_mutually_exclusive_group()
-        enabled.add_argument("--enable-florence", dest="enabled", action="store_true")
-        enabled.add_argument("--disable-florence", dest="enabled", action="store_false")
-        command.set_defaults(enabled=None)
-        command.add_argument("--model")
-        for output in ("caption", "tags"):
-            command.add_argument(f"--{output}", choices=[policy.value for policy in Policy])
-        if name == "analyze":
-            command.add_argument("paths", nargs="*", type=Path, help="Image files or folders.")
+    analyze = commands.add_parser("analyze", help="Analyze image files and folders for review.")
+    analyze.add_argument("--config", type=Path)
+    enabled = analyze.add_mutually_exclusive_group()
+    enabled.add_argument("--enable-florence", dest="enabled", action="store_true")
+    enabled.add_argument("--disable-florence", dest="enabled", action="store_false")
+    analyze.set_defaults(enabled=None)
+    analyze.add_argument("--model")
+    for output in ("caption", "tags"):
+        analyze.add_argument(f"--{output}", choices=OUTPUT_CHOICES)
+    analyze.add_argument("paths", nargs="+", type=Path, help="Image files or folders.")
+
+    run = commands.add_parser("run", help="Generate, save, and apply suggestions automatically.")
+    run.add_argument("--config", type=Path)
+    run.add_argument("--database")
+    albums = run.add_mutually_exclusive_group()
+    albums.add_argument("--album-id", action="append", type=int, dest="album_ids")
+    albums.add_argument("--all-albums", action="store_true")
+    enabled = run.add_mutually_exclusive_group()
+    enabled.add_argument("--enable-florence", dest="enabled", action="store_true")
+    enabled.add_argument("--disable-florence", dest="enabled", action="store_false")
+    run.set_defaults(enabled=None)
+    run.add_argument("--model")
+    for output in ("caption", "tags"):
+        run.add_argument(f"--{output}", choices=OUTPUT_CHOICES)
     apply = commands.add_parser("apply", help="Apply approved results without inference.")
     apply.add_argument("--run", required=True, dest="run_id")
     apply.add_argument("--database", help="Require the saved run to target this catalog.")
@@ -76,12 +84,10 @@ def _album_ids(value: object) -> Tuple[int, ...]:
     return tuple(dict.fromkeys(value))
 
 
-def _policy(value: object, field: str) -> Policy:
-    try:
-        return Policy(value)
-    except ValueError as error:
-        message = f"outputs.{field} must be one of 'off', 'missing', or 'replace'."
-        raise ValueError(message) from error
+def _output(value: object, field: str) -> Policy:
+    if value not in OUTPUT_CHOICES:
+        raise ValueError(f"outputs.{field} must be 'on' or 'off'.")
+    return Policy.MISSING if value == "on" else Policy.OFF
 
 
 def load_settings(args: argparse.Namespace, *, default_config: Path = DEFAULT_CONFIG) -> Settings:
@@ -99,24 +105,33 @@ def load_settings(args: argparse.Namespace, *, default_config: Path = DEFAULT_CO
     catalog = _section(root.get("catalog", {}), "catalog", {"database", "album_ids"})
     florence = _section(root.get("florence", {}), "florence", {"enabled", "model"})
     outputs = _section(root.get("outputs", {}), "outputs", {"caption", "tags"})
-    if "database" in catalog:
+    catalog_mode = args.command == "run"
+    if catalog_mode and "database" in catalog:
         database_path(catalog["database"])
-    albums = _album_ids(catalog["album_ids"]) if "album_ids" in catalog else None
+    albums = (
+        _album_ids(catalog["album_ids"])
+        if catalog_mode and "album_ids" in catalog else None
+    )
     enabled = florence.get("enabled", False)
     if type(enabled) is not bool:
         raise ValueError("florence.enabled must be a boolean.")
     configured = florence.get("model", FLORENCE_MODEL_ID)
     model = florence_model(args.model if args.model is not None else configured)
-    caption = _policy(outputs.get("caption", "missing"), "caption")
-    tags = _policy(outputs.get("tags", "missing"), "tags")
-    caption = _policy(args.caption, "caption") if args.caption is not None else caption
-    tags = _policy(args.tags, "tags") if args.tags is not None else tags
-    database = args.database if args.database is not None else catalog.get("database")
-    if database is None and not getattr(args, "paths", None):
+    caption = _output(outputs.get("caption", "on"), "caption")
+    tags = _output(outputs.get("tags", "on"), "tags")
+    caption = _output(args.caption, "caption") if args.caption is not None else caption
+    tags = _output(args.tags, "tags") if args.tags is not None else tags
+    database = args.database if catalog_mode and args.database is not None else (
+        catalog.get("database") if catalog_mode else None
+    )
+    if catalog_mode and database is None:
         raise ValueError("catalog.database must be an absolute path.")
+    album_ids = (
+        None if args.all_albums else _album_ids(args.album_ids) if args.album_ids else albums
+    ) if catalog_mode else None
     return Settings(
         database_path(database) if database is not None else None,
-        None if args.all_albums else _album_ids(args.album_ids) if args.album_ids else albums,
+        album_ids,
         enabled if args.enabled is None else args.enabled,
         model.id,
         caption,

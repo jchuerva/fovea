@@ -40,8 +40,7 @@ persistent storage/write failures. It is not another service.
 
 | Command | Stages |
 |---|---|
-| `analyze PATH...` | Recursively select direct inputs, generate, save unapproved v2 results without reading a catalog. |
-| `analyze` | Select from the catalog, generate only pending outputs, save unapproved results. Retained. |
+| `analyze PATH...` | Require image paths or folders; recursively select direct inputs, generate enabled outputs, and save unapproved v2 results without reading a catalog. |
 | `apply` | Read one run, bind direct inputs to an explicitly supplied catalog, validate approvals/preconditions, apply, save receipts. |
 | `run` | Select, generate, save, automatically approve new outputs, apply. |
 
@@ -50,12 +49,13 @@ pipeline. Apply requires no model dependencies. Run never auto-approves old
 records awaiting review, and automatic replay stays within its current scope
 and policies.
 
-For catalog-scope analysis, eligibility is queried in batches before resolving sources. A transient
+For `run`, eligibility is queried in batches before resolving sources. A transient
 in-memory lookup of saved JSON records avoids repeating compatible inference.
 There is no persistent queue database or derived search index in this workflow.
 Direct-input analysis instead records canonical source paths and SHA-256
 fingerprints; catalog metadata and native identity are resolved only at apply.
-The `missing` policy may therefore skip generated work at application.
+`on` generates a suggestion for every selected source; safe apply may skip
+existing metadata without changing what was generated.
 
 ## Runtime
 

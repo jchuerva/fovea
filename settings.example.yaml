@@ -1,8 +1,7 @@
 catalog:
-  # Required for catalog-scope analyze and run; direct-input analyze does not
-  # read a catalog. Apply a direct-input run with an explicit --database path.
+  # Used by `run`; `analyze` only accepts image paths and folders.
   database: /absolute/path/to/digikam4.db
-  # Omit album_ids for the whole catalog; direct inputs ignore album selection.
+  # Omit album_ids for the whole catalog.
   # album_ids: [12, 38]
 
 florence:
@@ -10,5 +9,5 @@ florence:
   model: microsoft/Florence-2-base-ft
 
 outputs:
-  caption: missing  # "off" | missing | replace
-  tags: missing     # "off" | missing | replace
+  caption: "on"
+  tags: "on"

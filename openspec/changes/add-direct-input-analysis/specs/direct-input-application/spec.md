@@ -36,19 +36,19 @@ Fovea MUST durably record the chosen catalog and native target binding and relev
 - **WHEN** the target and marker match the durable prepared after-state but the receipt is missing
 - **THEN** replay records completion without blindly repeating the write
 
-### Requirement: Check missing policies at application
-Fovea MUST use the saved output policies and evaluate direct-input missing-mode eligibility against the matched catalog at application. It MUST skip a missing caption if any nonempty type-1 caption exists and skip missing tags if the tagging application marker exists. Otherwise missing tags MUST add approved labels without deleting existing assignments. Skips MUST be distinguishable from conflicts and successful writes.
+### Requirement: Preserve existing metadata during application
+Fovea MUST use conservative missing-only semantics for newly generated direct-input results. It MUST skip a caption if any nonempty type-1 caption exists and skip tags if the tagging application marker exists. Otherwise tags MUST add approved labels without deleting existing assignments. Skips MUST be distinguishable from conflicts and successful writes.
 
 #### Scenario: Caption already exists at first apply
-- **WHEN** an approved missing-caption result is first matched to a photo with a nonempty caption in any language
+- **WHEN** an approved direct-input caption is first matched to a photo with a nonempty caption in any language
 - **THEN** Fovea skips that output and preserves the existing caption
 
 #### Scenario: Tagging already completed
-- **WHEN** an approved missing-tags result is first matched to a photo with the tagging application marker
+- **WHEN** an approved direct-input tag result is first matched to a photo with the tagging application marker
 - **THEN** Fovea skips tagging even if no semantic labels are assigned
 
 ### Requirement: Preserve existing direct-input default captions
-For direct-input caption replacement, Fovea MUST treat an existing nonempty `x-default` caption as having unknown ownership and MUST refuse to overwrite it.
+For legacy direct-input results requesting caption replacement, Fovea MUST treat an existing nonempty `x-default` caption as having unknown ownership and MUST refuse to overwrite it.
 
 #### Scenario: Existing default caption
 - **WHEN** an approved direct-input replacement caption targets a photo with a nonempty `x-default` caption

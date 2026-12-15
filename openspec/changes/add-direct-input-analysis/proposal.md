@@ -8,15 +8,15 @@ catalog, including when those files are not yet indexed.
 
 ## What Changes
 
-- Add `fovea analyze [options] PATH [PATH ...]` for direct files and recursive
+- Make `fovea analyze [options] PATH [PATH ...]` require direct files and recursive
   folders, without a database read or catalog-dependent eligibility checks.
+- Simplify independent caption/tag generation controls to `on` or `off`.
 - Save reviewable v2 records with absolute canonical source paths and SHA-256,
   but no catalog identity, native IDs, or catalog metadata at generation time.
 - Bind direct-input runs using `fovea apply --run ID --database /absolute/path/to/digikam4.db`.
   Match exact canonical source paths and verify identity and fingerprints before
-  applying approved outputs. Evaluate missing-mode eligibility at apply time.
-- Retain catalog-scope `analyze` without positional paths and automatic `run`,
-  including their existing target binding and safety behavior.
+  applying approved outputs. Conservatively skip existing metadata at apply time.
+- Keep `run` as the separate catalog-aware automatic workflow.
 
 ## Capabilities
 

@@ -21,7 +21,7 @@ pre-CLI run records stay untouched, but do not authorize or resume new writes.
 
 ## Per-photo records
 
-Catalog-scope runs have a versioned `run.json` and per-photo `image-ID.json`
+Catalog-aware `run` has a versioned `run.json` and per-photo `image-ID.json`
 records. They capture catalog identity, native target identity, source hash,
 model/revision, original suggestions, approvals, catalog preconditions, and
 independent output status/errors.
@@ -51,11 +51,12 @@ values, not the original suggestions or recovery metadata. Null means not
 approved; `[]` approves tagging with no labels; an approved caption must be
 nonempty.
 
-Analyze leaves approvals empty. Run automatically approves only newly
-generated outputs, never older records awaiting review. Apply uses the
+`analyze` requires input paths and leaves approvals empty. Run automatically
+approves only newly generated outputs, never older records awaiting review. Apply uses the
 selected run's saved policies rather than later YAML changes. Catalog-scope
 runs use their saved target; direct-input runs bind to the explicit apply
-database, and retries must respect that binding.
+database, and retries must respect that binding. `on`/`off` controls generation;
+direct-input results use conservative missing-only application semantics.
 
 Save each successful output before attempting a catalog write or starting
 another output that could fail. A caption can be applied while tagging remains
@@ -74,9 +75,9 @@ alone adds no marker. Markers live outside the semantic `florence/` namespace so
 replacing object tags cannot remove caption application history.
 
 Markers mean "applied previously," not "current for this source and model."
-Local JSON retains precise provenance. Deliberate reanalysis uses `replace`;
-this version does not promise automatic freshness detection for already
-completed catalog entries.
+Local JSON retains precise provenance. The catalog-aware `run` checks existing
+metadata before generation; direct-input `analyze` generates enabled outputs
+without that check.
 
 ## Application and retry
 
@@ -93,9 +94,8 @@ changes after application preconditions are captured are conflicts, not permissi
 to overwrite. Compare relevant metadata inside the transaction. Unrelated
 metadata remains untouched.
 
-For direct-input `replace`, an existing nonempty `x-default` caption causes a
-conflict. Fovea treats its ownership as unknown and preserves it, even if it
-may have been added manually.
+Direct-input application uses missing-only semantics: nonempty captions and
+already-applied tags are preserved.
 
 The filesystem and catalog are separate commits. Persist the intended write
 and its before/after state before writing the catalog. On replay:

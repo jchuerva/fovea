@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Select direct-input photos without catalog access
-Fovea MUST accept `analyze [options] PATH [PATH ...]` with files and/or folders, recursively enumerate folder inputs, and select readable supported photo files by absolute canonical path. It MUST deduplicate overlapping paths and report invalid, inaccessible, or unsupported inputs without fabricating a source. Direct-input analysis MUST NOT read a catalog database, even when one is configured.
+Fovea MUST require `analyze [options] PATH [PATH ...]` with one or more image files and/or folders, recursively enumerate folder inputs, and select readable supported photo files by absolute canonical path. It MUST deduplicate overlapping paths and report invalid, inaccessible, or unsupported inputs without fabricating a source. `analyze` MUST NOT accept catalog database or album-selection arguments and MUST NOT read a catalog database, even when one is configured.
 
 #### Scenario: Mixed files and recursive folders
 - **WHEN** an operator supplies a file and a folder containing nested supported photos
@@ -18,16 +18,16 @@ Fovea MUST accept `analyze [options] PATH [PATH ...]` with files and/or folders,
 - **WHEN** an input cannot be read or resolved
 - **THEN** Fovea reports the source failure and does not fabricate a result for it
 
-### Requirement: Preserve catalog-scope compatibility
-Fovea MUST retain catalog-scope `analyze` when no positional paths are supplied and retain the existing automatic catalog-scope `run`. YAML album selection MUST NOT restrict direct-input analysis, and explicit CLI album selection with direct inputs MUST be rejected.
+#### Scenario: Analyze has no path or receives catalog selection
+- **WHEN** an operator invokes analyze without paths or passes database/album-selection options
+- **THEN** argument parsing fails before any catalog access
 
-#### Scenario: No positional paths
-- **WHEN** an operator invokes analyze without positional inputs
-- **THEN** Fovea uses the existing catalog selection and eligibility workflow
+### Requirement: Keep the catalog-aware automatic workflow
+Fovea MUST retain `run` as the catalog-aware automatic workflow. Catalog-only database and album-selection arguments MUST remain on `run`.
 
-#### Scenario: Direct inputs with an explicit album selection
-- **WHEN** an operator supplies paths and an explicit CLI album selection
-- **THEN** Fovea reports a configuration error rather than silently changing the requested scope
+#### Scenario: Catalog run
+- **WHEN** an operator invokes `run` with a catalog and album selection
+- **THEN** Fovea uses catalog selection and eligibility checks before inference
 
 ### Requirement: Save catalog-free reviewable v2 results
 Fovea MUST persist successful direct-input outputs in reviewable v2 records containing an absolute canonical source path, SHA-256 fingerprint, model provenance, requested outputs, saved policies, original suggestions, independent approvals, and per-output status or errors. At generation time the run and its records MUST NOT contain catalog identity, native IDs, album data, catalog metadata, or catalog preconditions. Successful outputs MUST be durably saved and remain unapproved until reviewed.
@@ -46,10 +46,14 @@ Fovea MUST persist successful direct-input outputs in reviewable v2 records cont
 - **WHEN** one requested output succeeds and another fails
 - **THEN** Fovea durably retains the successful output and records the other failure independently
 
-### Requirement: Defer catalog eligibility for direct inputs
-Fovea MUST honor independent `off`, `missing`, and `replace` policies without consulting catalog metadata during direct-input analysis. It MAY reuse compatible local work only when source, fingerprint, model revision, output contract, and policy are compatible; it MUST NOT automatically approve unapproved work. Missing-mode eligibility MUST be checked at application.
+### Requirement: Use simple output-generation switches
+Fovea MUST expose independent `on`/`off` generation switches for captions and tags. `on` MUST request that output for every selected source without consulting catalog metadata or detecting whether it was generated previously. Application MUST conservatively skip existing nonempty captions and already-applied tag outputs.
 
-#### Scenario: Metadata already exists in a later target
-- **WHEN** direct-input analysis generates a missing-mode suggestion for a source with existing target metadata
+#### Scenario: Output enabled when metadata exists
+- **WHEN** direct-input analysis generates an enabled output for a source with existing target metadata
 - **THEN** generation does not rely on or modify that metadata
-- **AND** application may skip the suggestion after checking the target
+- **AND** application skips the suggestion when applying it would overwrite existing metadata
+
+#### Scenario: Output disabled
+- **WHEN** caption or tag generation is `off`
+- **THEN** Fovea does not request or store that output for the selected source

@@ -40,9 +40,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print("Florence generation is disabled; no analysis or application was performed.")
                 return 0
             stage = args.command
-            if stage == "analyze" and args.paths:
-                if args.album_ids or args.all_albums:
-                    raise ValueError("Image paths cannot be combined with album selection.")
+            if stage == "analyze":
                 analyze_paths(settings, STATE_DIRECTORY, args.paths, counts)
             else:
                 assert settings.database is not None

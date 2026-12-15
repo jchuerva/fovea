@@ -6,31 +6,49 @@ from fovea.config import Policy, load_settings, parse_args
 from fovea.models import FLORENCE_MODEL_ID
 
 
-def test_cli_only_defaults_to_disabled_whole_catalog(tmp_path):
-    args = parse_args(["analyze", "--database", "/photos/digikam4.db"])
-    settings = load_settings(args, default_config=tmp_path / "absent.yaml")
-    assert settings.database == Path("/photos/digikam4.db")
-    assert settings.album_ids is None and not settings.enabled
+def test_analyze_requires_images_and_never_uses_catalog_settings(tmp_path):
+    with pytest.raises(SystemExit):
+        parse_args(["analyze"])
+    args = parse_args(["analyze", "/photos/image.jpg"])
+    config = tmp_path / "settings.yaml"
+    config.write_text("catalog: {database: relative.db, album_ids: []}\n")
+    settings = load_settings(args, default_config=config)
+    assert settings.database is None and settings.album_ids is None
     assert settings.caption is settings.tags is Policy.MISSING
+    with pytest.raises(SystemExit):
+        parse_args(["analyze", "--database", "/photos/digikam4.db", "/photos/image.jpg"])
+    with pytest.raises(SystemExit):
+        parse_args(["analyze", "--album-id", "7", "/photos/image.jpg"])
 
 
-def test_cli_overrides_only_explicit_values_and_never_writes_yaml(tmp_path):
+def test_cli_overrides_on_off_outputs_without_writing_yaml(tmp_path):
     config = tmp_path / "settings.yaml"
     yaml_text = (
         "catalog: {database: /photos/digikam4.db, album_ids: [7, 9]}\n"
-        'florence: {enabled: true}\noutputs: {caption: "off", tags: replace}\n'
+        "florence: {enabled: true}\noutputs: {caption: 'off', tags: 'on'}\n"
     )
     config.write_text(yaml_text)
-    args = parse_args(["run", "--album-id", "5", "--album-id", "3", "--tags", "missing"])
+    args = parse_args(["run", "--album-id", "5", "--album-id", "3", "--tags", "off"])
     settings = load_settings(args, default_config=config)
     assert (settings.album_ids, settings.enabled, settings.caption, settings.tags) == (
-        (5, 3), True, Policy.OFF, Policy.MISSING,
+        (5, 3), True, Policy.OFF, Policy.OFF,
     )
-    settings = load_settings(parse_args(["analyze", "--all-albums", "--disable-florence"]),
-                             default_config=config)
-    assert settings.album_ids is None and not settings.enabled
-    assert settings.tags is Policy.REPLACE
+    direct = load_settings(
+        parse_args(["analyze", "/photos/image.jpg", "--caption", "off"]),
+        default_config=config,
+    )
+    assert direct.database is None and direct.caption is Policy.OFF
+    assert direct.tags is Policy.MISSING
     assert config.read_text() == yaml_text
+
+
+def test_settings_example_uses_parseable_output_switches():
+    config = Path(__file__).parents[1] / "settings.example.yaml"
+    settings = load_settings(
+        parse_args(["analyze", "/photos/image.jpg"]),
+        default_config=config,
+    )
+    assert settings.caption is settings.tags is Policy.MISSING
 
 
 @pytest.mark.parametrize(("text", "match"), [
@@ -39,21 +57,22 @@ def test_cli_overrides_only_explicit_values_and_never_writes_yaml(tmp_path):
     ("catalog: {album_ids: [true]}", "album_ids"),
     ("florence: {enabled: 'true'}", "boolean"),
     ("florence: {model: unknown/model}", "Unsupported Florence model"),
-    ("outputs: {tags: false}", "outputs.tags"),
     ("catalog: {unknown: true}", "catalog must"),
+    ("outputs: {tags: false}", "outputs.tags must be 'on' or 'off'"),
+    ("outputs: {tags: replace}", "outputs.tags must be 'on' or 'off'"),
 ])
-def test_invalid_settings_rejected(tmp_path, text, match):
+def test_invalid_run_settings_rejected(tmp_path, text, match):
     config = tmp_path / "settings.yaml"
     config.write_text(text)
     with pytest.raises(ValueError, match=match):
-        load_settings(parse_args(["run"]), default_config=config)
+        load_settings(parse_args(["run", "--database", "/photos/db"]), default_config=config)
 
 
-def test_conflicting_album_flags_and_missing_config(tmp_path):
+def test_catalog_run_requires_database_and_explicit_empty_selection_is_invalid():
     with pytest.raises(SystemExit):
         parse_args(["run", "--album-id", "1", "--all-albums"])
-    with pytest.raises(FileNotFoundError):
-        load_settings(parse_args(["run", "--config", str(tmp_path / "absent.yaml")]))
+    with pytest.raises(ValueError, match="catalog.database"):
+        load_settings(parse_args(["run"]))
 
 
 DB = ("--database", "/d.db")
