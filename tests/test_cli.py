@@ -63,6 +63,263 @@ class FakeAnalyzer:
         )
 
 
+def test_direct_analysis_is_catalog_free_and_deduplicates_folders_and_files(
+    tmp_path, cli_state, monkeypatch,
+):
+    root = tmp_path / "photos"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    first = root / "one.JPG"
+    second = nested / "two.png"
+    first.write_bytes(b"one")
+    second.write_bytes(b"two")
+    (root / "video.mp4").write_bytes(b"video")
+    analyzer = FakeAnalyzer(monkeypatch)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("direct input analysis must not access the catalog")
+
+    monkeypatch.setattr(cli, "require_catalog", unexpected)
+    monkeypatch.setattr(workflow, "select_candidates", unexpected)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(root), str(first),
+    ]) == 0
+    directory, = (cli_state[0] / "runs").iterdir()
+    manifest = json.loads((directory / "run.json").read_text())
+    assert manifest["catalog"] is None
+    records = [load_record(path) for path in directory.glob("image-*.json")]
+    assert len(records) == 2
+    assert {record["photo"]["source_path"] for record in records} == {
+        str(first.resolve()), str(second.resolve()),
+    }
+    assert all(set(record["photo"]) == {"source_path", "source_fingerprint"}
+               for record in records)
+    assert all(record["approved"]["caption"] is None for record in records)
+    assert analyzer.requests == ["caption", "caption"]
+
+
+def test_direct_analysis_rejects_missing_input_without_starting_runtime(
+    tmp_path, cli_state, monkeypatch, capsys,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", str(tmp_path / "missing"),
+    ]) == 1
+    assert not analyzer.starts
+    assert "missing" in capsys.readouterr().err
+
+
+def test_direct_analysis_accepts_explicit_file_list(tmp_path, cli_state, monkeypatch):
+    sources = [tmp_path / "a.jpg", tmp_path / "b.png"]
+    for source in sources:
+        source.write_bytes(source.name.encode())
+    analyzer = FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        *(str(path) for path in sources),
+    ]) == 0
+    records = [
+        load_record(path) for path in (cli_state[0] / "runs").glob("*/image-*.json")
+    ]
+    assert {record["photo"]["source_path"] for record in records} == {
+        str(path.resolve()) for path in sources
+    }
+    assert analyzer.requests == ["caption", "caption"]
+
+
+def test_direct_analysis_reports_broken_folder_entry(tmp_path, cli_state, monkeypatch):
+    root = tmp_path / "photos"
+    root.mkdir()
+    (root / "missing.jpg").symlink_to(root / "absent.jpg")
+    analyzer = FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", str(root),
+    ]) == 1
+    assert not analyzer.starts
+
+
+def test_direct_analysis_rejects_non_image_file(tmp_path, cli_state, monkeypatch):
+    source = tmp_path / "notes.txt"
+    source.write_text("not an image")
+    analyzer = FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", str(source),
+    ]) == 1
+    assert not analyzer.starts
+
+
+def test_direct_analysis_rejects_source_edit_during_inference(tmp_path, cli_state, monkeypatch):
+    source = tmp_path / "photo.jpg"
+    source.write_bytes(b"original")
+    FakeAnalyzer(monkeypatch, on_request=lambda request: source.write_bytes(b"changed"))
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(source),
+    ]) == 1
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    record = load_record(path)
+    assert record["generated"]["caption"] is None
+    assert "changed during inference" in record["outputs"]["caption"]["error"]["message"]
+
+
+def test_direct_analysis_approved_result_applies_to_exact_catalog_source(
+    caption_catalog, cli_state, monkeypatch,
+):
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    analyzer = FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(source),
+    ]) == 0
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed caption"
+    workflow.save_json(path, record)
+    assert cli.main(["apply", "--run", path.parent.name]) == 1
+    assert default_caption(caption_catalog) == ""
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 0
+    assert default_caption(caption_catalog) == "Reviewed caption"
+    assert load_record(path)["outputs"]["caption"]["receipt"]
+    assert analyzer.requests == ["caption"]
+
+
+def test_direct_analysis_missing_policy_preserves_existing_caption(
+    caption_catalog, cli_state, monkeypatch,
+):
+    source = caption_catalog.config.album_root_paths[1] / "Trips" / "morning.jpg"
+    FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(source),
+    ]) == 0
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed caption"
+    workflow.save_json(path, record)
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 0
+    with closing(sqlite3.connect(caption_catalog.database_path)) as connection:
+        assert connection.execute(
+            "SELECT comment FROM ImageComments WHERE imageid=10 AND type=1"
+        ).fetchone()[0] == "Keep my caption"
+    assert not list(path.parent.glob("*.backup.db"))
+
+
+def test_direct_replace_does_not_overwrite_unknown_caption(caption_catalog, cli_state, monkeypatch):
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    with sqlite3.connect(caption_catalog.database_path) as connection:
+        connection.execute("UPDATE ImageComments SET comment='Manual' WHERE imageid=16")
+    FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "--caption", "replace", str(source),
+    ]) == 0
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed caption"
+    workflow.save_json(path, record)
+    before = file_hash(caption_catalog.database_path)
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 1
+    assert file_hash(caption_catalog.database_path) == before
+    assert default_caption(caption_catalog) == "Manual"
+    assert not list(path.parent.glob("*.backup.db"))
+
+
+def test_direct_run_cannot_be_rebound_to_another_catalog(
+    caption_catalog, cli_state, monkeypatch, tmp_path,
+):
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(source),
+    ]) == 0
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed"
+    workflow.save_json(path, record)
+    other = tmp_path / "other.db"
+    shutil.copyfile(caption_catalog.database_path, other)
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 0
+    before = file_hash(other)
+    assert cli.main(["apply", "--run", path.parent.name, "--database", str(other)]) == 1
+    assert file_hash(other) == before
+
+
+def test_direct_replay_after_write_before_receipt(caption_catalog, cli_state, monkeypatch):
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(source),
+    ]) == 0
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed"
+    workflow.save_json(path, record)
+    save = workflow.save_json
+
+    def fail_receipt(result_path, data):
+        if result_path == path and data["outputs"]["caption"].get("receipt"):
+            raise OSError("interrupted before receipt")
+        save(result_path, data)
+
+    monkeypatch.setattr(workflow, "save_json", fail_receipt)
+    args = ["apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path)]
+    assert cli.main(args) == 1
+    assert default_caption(caption_catalog) == "Reviewed"
+    monkeypatch.setattr(workflow, "save_json", save)
+    before = file_hash(caption_catalog.database_path)
+    assert cli.main(args) == 0
+    assert file_hash(caption_catalog.database_path) == before
+    assert load_record(path)["outputs"]["caption"]["receipt"]
+
+
+@pytest.mark.parametrize("problem", ["changed", "missing", "moved", "not-cataloged", "ambiguous"])
+def test_direct_apply_rejects_unidentifiable_sources_without_writes(
+    caption_catalog, cli_state, monkeypatch, problem,
+):
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(source),
+    ]) == 0
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed caption"
+    workflow.save_json(path, record)
+    if problem == "changed":
+        source.write_bytes(b"changed")
+    elif problem == "missing":
+        source.unlink()
+    elif problem == "moved":
+        source.rename(source.with_name("renamed.jpg"))
+    else:
+        with sqlite3.connect(caption_catalog.database_path) as connection:
+            if problem == "not-cataloged":
+                connection.execute("DELETE FROM Images WHERE id=16")
+            else:
+                connection.execute(
+                    "INSERT INTO Images (id, album, name, status, category, uniqueHash) "
+                    "VALUES (99, 4, 'other.jpg', 1, 1, 'duplicate')"
+                )
+    before = file_hash(caption_catalog.database_path)
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 1
+    assert file_hash(caption_catalog.database_path) == before
+    assert not list(path.parent.glob("*.backup.db"))
+
+
 def default_caption(fixture, image_id=16):
     with closing(sqlite3.connect(fixture.database_path)) as connection:
         return connection.execute(

@@ -3,7 +3,8 @@ import os
 import pytest
 
 from fovea.run_store import (
-    RunStore, catalog_identity, catalog_lock, load_record, new_record, pending_key, save_json,
+    RunStore, catalog_identity, catalog_lock, load_record, new_direct_record, new_record,
+    pending_key, run_lock, save_json,
 )
 
 
@@ -74,3 +75,93 @@ def test_catalog_lock_is_exclusive_and_reusable(tmp_path):
                 pytest.fail("second writer acquired the lock")
     with catalog_lock(tmp_path, target):
         pass
+
+
+def test_run_lock_prevents_concurrent_application_to_different_catalogs(tmp_path):
+    with run_lock(tmp_path, "a" * 32):
+        with pytest.raises(ValueError, match="applying this run"):
+            with run_lock(tmp_path, "a" * 32):
+                pytest.fail("second apply acquired the run lock")
+        with run_lock(tmp_path, "b" * 32):
+            pass
+
+
+def test_direct_records_and_history_are_catalog_independent(tmp_path):
+    catalog = tmp_path / "catalog.db"
+    catalog.touch()
+    target = catalog_identity(catalog)
+    model = {"provider": "p", "id": "m", "revision": "r"}
+    store = RunStore(tmp_path)
+    directory = store.create({"catalog": None, "command": "analyze", "model": model})
+    assert store.manifest(directory)["catalog"] is None
+    photo = {"source_path": str(tmp_path / "photo.jpg"), "source_fingerprint": "sha256:" + "a" * 64}
+    record = new_direct_record(photo, {"tags": "missing"})
+    record["generated"]["tags"] = ["car"]
+    record["outputs"]["tags"]["generated_at"] = "now"
+    path = directory / ("image-" + "a" * 32 + ".json")
+    save_json(path, record)
+    assert load_record(path) == record
+    assert store.history(target, model) == {}
+    assert store.history(None, model) == {}
+    record["approved"]["tags"] = ["car"]
+    record["outputs"]["tags"]["prepared"] = {
+        "value": ["car"], "after": {"marker": True, "paths": [["florence", "car"]]},
+    }
+    save_json(path, record)
+    with pytest.raises(ValueError, match="prepared"):
+        load_record(path)
+    record["application"] = {
+        "catalog": target, "photo": {**photo, "id": 3, "album_id": 2, "collection_id": 1,
+                                     "file_name": "photo.jpg", "album_path": "/",
+                                     "catalog_hash": None},
+    }
+    record["outputs"]["tags"]["before"] = {"marker": False, "paths": []}
+    save_json(path, record)
+    assert load_record(path) == record
+    record["application"]["photo"]["source_path"] = "/other"
+    save_json(path, record)
+    with pytest.raises(ValueError, match="binding"):
+        load_record(path)
+
+
+@pytest.mark.parametrize("change", ["filename", "relative", "noncanonical", "fingerprint", "extra"])
+def test_invalid_direct_identity_is_rejected(tmp_path, change):
+    photo = {"source_path": str(tmp_path / "photo.jpg"), "source_fingerprint": "sha256:" + "a" * 64}
+    path = tmp_path / ("image-" + "a" * 32 + ".json")
+    if change == "filename":
+        path = tmp_path / "image-3.json"
+    elif change == "relative":
+        photo["source_path"] = "photo.jpg"
+    elif change == "noncanonical":
+        photo["source_path"] += "/../photo.jpg"
+    elif change == "fingerprint":
+        photo["source_fingerprint"] = "sha256:" + "A" * 64
+    else:
+        photo["id"] = 3
+    save_json(path, new_direct_record(photo, {"caption": "missing"}))
+    with pytest.raises(ValueError, match="direct-input"):
+        load_record(path)
+
+
+def test_null_catalog_only_valid_for_analyze(tmp_path):
+    store = RunStore(tmp_path)
+    directory = store.create({
+        "catalog": None, "command": "run",
+        "model": {"provider": "p", "id": "m", "revision": "r"},
+    })
+    with pytest.raises(ValueError, match="manifest"):
+        store.manifest(directory)
+
+
+def test_direct_source_failure_can_be_saved_but_not_approved(tmp_path):
+    photo = {"source_path": str(tmp_path / "missing.jpg")}
+    record = new_direct_record(photo, {"caption": "missing"})
+    record["outputs"]["caption"]["error"] = {"stage": "source"}
+    path = tmp_path / ("image-" + "b" * 32 + ".json")
+    save_json(path, record)
+    assert load_record(path) == record
+    record["generated"]["caption"] = "description"
+    record["outputs"]["caption"]["generated_at"] = "now"
+    save_json(path, record)
+    with pytest.raises(ValueError, match="fingerprint"):
+        load_record(path)

@@ -2,11 +2,15 @@
 
 This is the architecture for the
 [CLI change](../openspec/changes/add-cli-analysis-workflow/design.md).
-It uses one Python CLI, two domain boundaries, and durable JSON results.
+The [direct-input change](../openspec/changes/add-direct-input-analysis/design.md)
+uses the same boundaries and durable v2 JSON results without requiring catalog
+selection for direct inputs.
 
 ```mermaid
 flowchart LR
   CFG[YAML and CLI overrides] --> CLI[Run-once coordinator]
+  P[Direct files and folders] --> CLI
+  CLI --> B
   CLI --> A[Catalog adapter: selection]
   DB[(digiKam)] --> A
   A --> B[Catalog-independent analyzer]
@@ -36,8 +40,9 @@ persistent storage/write failures. It is not another service.
 
 | Command | Stages |
 |---|---|
-| `analyze` | Select, generate only pending outputs, save unapproved results. |
-| `apply` | Read one run, validate approvals/preconditions, apply, save receipts. |
+| `analyze PATH...` | Recursively select direct inputs, generate, save unapproved v2 results without reading a catalog. |
+| `analyze` | Select from the catalog, generate only pending outputs, save unapproved results. Retained. |
+| `apply` | Read one run, bind direct inputs to an explicitly supplied catalog, validate approvals/preconditions, apply, save receipts. |
 | `run` | Select, generate, save, automatically approve new outputs, apply. |
 
 The commands share functions rather than invoking independent copies of the
@@ -45,9 +50,12 @@ pipeline. Apply requires no model dependencies. Run never auto-approves old
 records awaiting review, and automatic replay stays within its current scope
 and policies.
 
-Catalog eligibility is queried in batches before resolving sources. A transient
+For catalog-scope analysis, eligibility is queried in batches before resolving sources. A transient
 in-memory lookup of saved JSON records avoids repeating compatible inference.
 There is no persistent queue database or derived search index in this workflow.
+Direct-input analysis instead records canonical source paths and SHA-256
+fingerprints; catalog metadata and native identity are resolved only at apply.
+The `missing` policy may therefore skip generated work at application.
 
 ## Runtime
 

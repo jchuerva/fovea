@@ -20,7 +20,7 @@ class Policy(str, Enum):
 
 @dataclass(frozen=True)
 class Settings:
-    database: Path
+    database: Optional[Path]
     album_ids: Optional[Tuple[int, ...]]
     enabled: bool
     model: str
@@ -48,6 +48,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         command.add_argument("--model")
         for output in ("caption", "tags"):
             command.add_argument(f"--{output}", choices=[policy.value for policy in Policy])
+        if name == "analyze":
+            command.add_argument("paths", nargs="*", type=Path, help="Image files or folders.")
     apply = commands.add_parser("apply", help="Apply approved results without inference.")
     apply.add_argument("--run", required=True, dest="run_id")
     apply.add_argument("--database", help="Require the saved run to target this catalog.")
@@ -109,8 +111,11 @@ def load_settings(args: argparse.Namespace, *, default_config: Path = DEFAULT_CO
     tags = _policy(outputs.get("tags", "missing"), "tags")
     caption = _policy(args.caption, "caption") if args.caption is not None else caption
     tags = _policy(args.tags, "tags") if args.tags is not None else tags
+    database = args.database if args.database is not None else catalog.get("database")
+    if database is None and not getattr(args, "paths", None):
+        raise ValueError("catalog.database must be an absolute path.")
     return Settings(
-        database_path(args.database if args.database is not None else catalog.get("database")),
+        database_path(database) if database is not None else None,
         None if args.all_albums else _album_ids(args.album_ids) if args.album_ids else albums,
         enabled if args.enabled is None else args.enabled,
         model.id,

@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -14,7 +15,7 @@ from fovea.catalog.captions import (
 )
 from fovea.catalog.discovery import _resolve_source, load_album_photos
 from fovea.catalog.errors import CatalogError, CatalogErrorCode
-from fovea.catalog.locations import catalog_locations
+from fovea.catalog.locations import _collection_path, catalog_locations
 from fovea.catalog.reader import CatalogReader, catalog_connection
 from fovea.config import Policy, Settings
 from fovea.run_store import OUTPUTS, Value, catalog_identity, valid_value
@@ -208,14 +209,129 @@ class CatalogApplication:
         if row is None or any(photo.get(key) != value for key, value in _photo(row).items()):
             raise ApplicationConflict("The photo's catalog identity changed. Analyze it again.")
 
+    def _resolve_direct(self, connection: sqlite3.Connection, photo: dict) -> dict:
+        """Resolve against the transaction's catalog view, failing closed on unknown roots."""
+        if (
+            not isinstance(photo, dict) or set(photo) != {"source_path", "source_fingerprint"}
+            or not isinstance(photo["source_path"], str)
+            or not isinstance(photo["source_fingerprint"], str)
+            or not re.fullmatch(r"sha256:[a-f0-9]{64}", photo["source_fingerprint"])
+        ):
+            raise ApplicationConflict("Invalid direct-input source.")
+        source = Path(photo["source_path"])
+        try:
+            if not source.is_absolute() or str(source.resolve(strict=True)) != photo["source_path"]:
+                raise ApplicationConflict("The saved source path is missing or moved.")
+            if not source.is_file() or _source_fingerprint(source) != photo["source_fingerprint"]:
+                raise ApplicationConflict("Source contents changed. Analyze the photo again.")
+        except (OSError, RuntimeError) as error:
+            raise ApplicationConflict(
+                "Cannot read the saved source. Check it and retry."
+            ) from error
+
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(AlbumRoots)")}
+        identifier = "r.identifier" if "identifier" in columns else "NULL"
+        specific = "r.specificPath" if "specificPath" in columns else "NULL"
+        rows = connection.execute(f"""
+            SELECT i.id AS image_id, i.uniqueHash AS unique_hash, i.album AS album_id,
+                   i.name, a.albumRoot AS album_root, a.relativePath AS album_relative_path,
+                   {identifier} AS identifier, {specific} AS specific_path
+            FROM Images i JOIN Albums a ON a.id=i.album
+            LEFT JOIN AlbumRoots r ON r.id=a.albumRoot
+            WHERE i.status=1 AND i.category=1
+        """)
+        roots: Dict[int, Path] = {}
+        matches = []
+        for row in rows:
+            root_id = row["album_root"]
+            if root_id not in roots:
+                root = _collection_path(row["identifier"], row["specific_path"])
+                if root is None:
+                    raise ApplicationConflict(
+                        "A catalog collection is unavailable; cannot prove the source is unique."
+                    )
+                roots[root_id] = root.resolve()
+            candidate = _resolve_source(roots[root_id], row["album_relative_path"], row["name"])
+            if candidate == source:
+                matches.append(_photo(row))
+                if len(matches) > 1:
+                    raise ApplicationConflict("Source matches multiple catalog photos.")
+        if not matches:
+            raise ApplicationConflict("Source is not present in the catalog or was moved.")
+        try:
+            if (str(source.resolve(strict=True)) != photo["source_path"]
+                    or _source_fingerprint(source) != photo["source_fingerprint"]):
+                raise ApplicationConflict("Source contents or path changed during catalog lookup.")
+        except (OSError, RuntimeError) as error:
+            raise ApplicationConflict(
+                "Cannot read the saved source. Check it and retry."
+            ) from error
+        return {**matches[0], **photo}
+
+    def bind_direct(
+        self, photo: dict, policies: Dict[str, Policy],
+    ) -> Tuple[dict, dict, Tuple[str, ...]]:
+        """Capture a binding and snapshots; persist them before preparing or writing.
+
+        The final tuple names outputs eligible under their current policy. An ineligible
+        missing-policy output must be skipped, not prepared or written.
+        """
+        if not policies or any(name not in OUTPUTS or policy not in (Policy.MISSING, Policy.REPLACE)
+                               for name, policy in policies.items()):
+            raise ValueError("Invalid direct-input output policies.")
+        self._check_catalog()
+        with catalog_connection(self.database) as connection:
+            connection.execute("BEGIN")
+            CatalogReader.validate_schema(connection)
+            if "caption" in policies:
+                validate_caption_schema(connection)
+            validate_tag_schema(connection)
+            bound_photo = self._resolve_direct(connection, photo)
+            before = _snapshots(connection, [bound_photo["id"]], policies)[bound_photo["id"]]
+            self._check_catalog()
+        return (
+            {"catalog": dict(self.target), "photo": bound_photo},
+            before,
+            tuple(name for name, policy in policies.items()
+                  if needs_output(name, policy, before[name])),
+        )
+
+    def apply_direct(
+        self, photo: dict, binding: dict, output: str, policy: Policy, before: dict,
+        prepared: dict, *, allow_write: bool = True,
+    ) -> Optional[bool]:
+        """Apply/recover using a previously persisted binding and snapshot."""
+        if (
+            not isinstance(photo, dict) or not isinstance(binding, dict)
+            or binding.get("catalog") != self.target
+            or not isinstance(binding.get("photo"), dict)
+            or any(binding["photo"].get(key) != value for key, value in photo.items())
+        ):
+            raise ApplicationConflict("The saved direct-input catalog binding changed.")
+        if output == "caption" and policy is Policy.REPLACE:
+            try:
+                nonempty = any(str(comment or "").strip() for _, _, comment in before["rows"])
+            except (KeyError, TypeError, ValueError) as error:
+                raise ApplicationConflict("Invalid saved caption preconditions.") from error
+            if nonempty:
+                raise ApplicationConflict(
+                    "Cannot replace a nonempty caption of unknown ownership."
+                )
+        return self._retry_apply(
+            binding["photo"], output, policy, before, prepared, allow_write, direct=photo,
+        )
+
     def apply(
         self, photo: dict, output: str, policy: Policy, before: dict, prepared: dict,
         *, allow_write: bool = True,
     ) -> Optional[bool]:
         """Return True for a write, False for a replay, or None for an untouched probe."""
+        return self._retry_apply(photo, output, policy, before, prepared, allow_write)
+
+    def _retry_apply(self, photo, output, policy, before, prepared, allow_write, *, direct=None):
         for attempt in range(3):
             try:
-                return self._apply(photo, output, policy, before, prepared, allow_write)
+                return self._apply(photo, output, policy, before, prepared, allow_write, direct)
             except (CatalogError, sqlite3.OperationalError) as error:
                 locked = (
                     error.code == CatalogErrorCode.CATALOG_LOCKED
@@ -231,7 +347,9 @@ class CatalogApplication:
                 time.sleep(0.1 * (attempt + 1))
         raise AssertionError("Unreachable retry state")
 
-    def _apply(self, photo, output, policy, before, prepared, allow_write) -> Optional[bool]:
+    def _apply(
+        self, photo, output, policy, before, prepared, allow_write, direct=None,
+    ) -> Optional[bool]:
         self._check_catalog()
         source = resolve_photo(source_roots(self.database, (photo["collection_id"],)), photo)
         try:
@@ -257,6 +375,8 @@ class CatalogApplication:
         def check(connection: sqlite3.Connection) -> bool:
             self._check_catalog()
             self._check_photo(connection, photo)
+            if direct is not None and self._resolve_direct(connection, direct) != photo:
+                raise ApplicationConflict("The direct-input catalog identity changed.")
             current = _snapshots(connection, [image_id], {output: policy})[image_id][output]
             if current == after:
                 return False
