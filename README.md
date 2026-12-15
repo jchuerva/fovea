@@ -23,10 +23,10 @@ outputs:
 ```
 
 Set `enabled: true` when ready to generate results. `model` is optional (`--model` overrides it); it defaults to
-`microsoft/Florence-2-base-ft`, with `microsoft/Florence-2-large-ft` and
-`MiaoshouAI/Florence-2-base-PromptGen-v2.0` (captions only; set `tags: "off"`)
-as alternatives. Results from different models are never treated as compatible. Album IDs select exact albums, not their descendants; an explicit
-empty list is invalid.
+`microsoft/Florence-2-base-ft`, with `microsoft/Florence-2-large-ft` as an
+alternative. Results from different models are never treated as compatible.
+Album IDs select exact albums, not their descendants; an explicit empty list is
+invalid.
 
 | Policy | Caption | Tags |
 |---|---|---|

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Select a pinned Florence model
-Fovea MUST support an allowlist of pinned Florence models, defaulting to `microsoft/Florence-2-base-ft`, selectable with `florence.model` or `--model` (CLI over YAML over default). Unknown models, and non-`off` outputs a model does not support, MUST be rejected before setup. Run and result provenance MUST record the selected model and revision, and results from a different model or revision MUST NOT be reused as compatible.
+Fovea MUST support an allowlist of pinned Florence models, defaulting to `microsoft/Florence-2-base-ft`, selectable with `florence.model` or `--model` (CLI over YAML over default). Unknown models MUST be rejected before setup. Run and result provenance MUST record the selected model and revision, and results from a different model or revision MUST NOT be reused as compatible.
 
 #### Scenario: No model is selected
 - **WHEN** neither YAML nor CLI names a model

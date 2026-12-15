@@ -1,7 +1,7 @@
 # Model providers
 
 Fovea uses a pinned Florence-2 model for photo captions and object tags. The
-default is `microsoft/Florence-2-base-ft`; two alternatives are selectable. MobileCLIP is planned but is not available in Fovea yet; its provisional
+default is `microsoft/Florence-2-base-ft`; `microsoft/Florence-2-large-ft` is selectable. MobileCLIP is planned but is not available in Fovea yet; its provisional
 candidates are documented in the
 [MobileCLIP comparison](MOBILECLIP_COMPARISON.md).
 
@@ -37,17 +37,10 @@ Choose a model with `florence.model` in `settings.yaml` or `--model` on
 default. Unknown models are rejected before any setup. All models share the same
 Florence pipeline and are pinned to a Hugging Face revision.
 
-| Model | Revision | Tasks |
-|---|---|---|
-| `microsoft/Florence-2-base-ft` (default) | `f6c1a25888ffc1d945ee8a1a77ac833c7303d46e` | caption, tags |
-| `microsoft/Florence-2-large-ft` | `4a12a2b54b7016a48a22037fbd62da90cd566f2a` | caption, tags |
-| `MiaoshouAI/Florence-2-base-PromptGen-v2.0` | `59b6e4bf75d0f3e8a6b1a14211f6a50fcdd48d63` | caption only |
-
-PromptGen documents `<MORE_DETAILED_CAPTION>` (used for captions) but does not
-document `<OD>`, which Fovea uses for object tags. It is therefore allowlisted
-for captions only; selecting it with a tag policy other than `off` is rejected.
-It also offers `<GENERATE_TAGS>`, `<ANALYZE>`, and `<MIXED_CAPTION>`, which Fovea
-does not use.
+| Model | Revision |
+|---|---|
+| `microsoft/Florence-2-base-ft` (default) | `f6c1a25888ffc1d945ee8a1a77ac833c7303d46e` |
+| `microsoft/Florence-2-large-ft` | `4a12a2b54b7016a48a22037fbd62da90cd566f2a` |
 
 The selected model's ID and revision are recorded in each run and result.
 Pending or reviewable results from a different model or revision are not reused;
