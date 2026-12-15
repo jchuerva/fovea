@@ -138,7 +138,7 @@ def _apply_output(
 
 
 def _apply_direct_output(
-    application: CatalogApplication, record: Record, name: str, counts: Counts,
+    application: CatalogApplication, record: Record, name: str, counts: Counts, manifest: dict,
 ) -> None:
     path, data = record
     state = data["outputs"][name]
@@ -157,12 +157,14 @@ def _apply_direct_output(
         binding, snapshots, eligible = application.bind_direct(data["photo"], {name: policy})
         if data.get("application", binding) != binding:
             raise ApplicationConflict("The saved direct-input catalog binding changed.")
-        data["application"] = binding
         if name not in eligible:
-            _save(path, data)
             print(f"Skipped {name}: existing catalog metadata [{path}]")
             counts.skipped += 1
             return
+        if manifest.get("application_catalog") is None:
+            manifest["application_catalog"] = application.target
+            _save(path.parent / "run.json", manifest)
+        data["application"] = binding
         state["before"] = snapshots[name]
         _save(path, data)
     before = state["before"]
@@ -188,12 +190,14 @@ def _apply_direct_output(
 
 def _try_apply(
     application: CatalogApplication, record: Record, name: str, counts: Counts, *,
-    automatic: bool,
+    automatic: bool, manifest: Optional[dict] = None,
 ) -> bool:
     """Return false on a catalog-wide failure that must stop automatic generation."""
     try:
         if record[1]["schema"] == DIRECT_RESULT_SCHEMA:
-            _apply_direct_output(application, record, name, counts)
+            if manifest is None:
+                raise ValueError("Direct-input application requires a run manifest.")
+            _apply_direct_output(application, record, name, counts, manifest)
         else:
             _apply_output(application, record, name, counts)
     except ApplicationConflict as error:
@@ -221,9 +225,6 @@ def apply_run(
         saved = manifest.get("application_catalog")
         if saved is not None and saved != target:
             raise ValueError("The direct-input run is already bound to another catalog.")
-        if saved is None:
-            manifest["application_catalog"] = target
-            _save(directory / "run.json", manifest)
     for path, data in store.records(directory):
         direct = data["schema"] == DIRECT_RESULT_SCHEMA
         if direct != (manifest["catalog"] is None):
@@ -239,7 +240,7 @@ def apply_run(
         ):
             counts.skipped += 1
         for name in data["outputs"]:
-            _try_apply(application, (path, data), name, counts, automatic=False)
+            _try_apply(application, (path, data), name, counts, automatic=False, manifest=manifest)
 
 
 def _requests(
@@ -324,6 +325,7 @@ def _infer(
 
 IMAGE_SUFFIXES = RAW_SUFFIXES | {
     ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".gif", ".heic", ".heif",
+    ".jpe", ".jfif", ".pbm", ".pgm", ".ppm", ".pnm",
 }
 
 

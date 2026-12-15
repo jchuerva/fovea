@@ -111,7 +111,7 @@ def test_direct_analysis_rejects_missing_input_without_starting_runtime(
 
 
 def test_direct_analysis_accepts_explicit_file_list(tmp_path, cli_state, monkeypatch):
-    sources = [tmp_path / "a.jpg", tmp_path / "b.png"]
+    sources = [tmp_path / "a.jfif", tmp_path / "b.ppm"]
     for source in sources:
         source.write_bytes(source.name.encode())
     analyzer = FakeAnalyzer(monkeypatch)
@@ -252,6 +252,34 @@ def test_direct_run_cannot_be_rebound_to_another_catalog(
     before = file_hash(other)
     assert cli.main(["apply", "--run", path.parent.name, "--database", str(other)]) == 1
     assert file_hash(other) == before
+
+
+def test_direct_run_binds_only_after_an_eligible_target_is_found(
+    caption_catalog, cli_state, monkeypatch, tmp_path,
+):
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        str(source),
+    ]) == 0
+    path, = (cli_state[0] / "runs").glob("*/image-*.json")
+    manifest_path = path.parent / "run.json"
+    other = tmp_path / "other.db"
+    shutil.copyfile(caption_catalog.database_path, other)
+    with sqlite3.connect(other) as connection:
+        connection.execute("DELETE FROM Images WHERE id=16")
+    assert cli.main(["apply", "--run", path.parent.name, "--database", str(other)]) == 0
+    assert "application_catalog" not in json.loads(manifest_path.read_text())
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed"
+    workflow.save_json(path, record)
+    assert cli.main(["apply", "--run", path.parent.name, "--database", str(other)]) == 1
+    assert "application_catalog" not in json.loads(manifest_path.read_text())
+    assert cli.main([
+        "apply", "--run", path.parent.name, "--database", str(caption_catalog.database_path),
+    ]) == 0
+    assert default_caption(caption_catalog) == "Reviewed"
 
 
 def test_direct_replay_after_write_before_receipt(caption_catalog, cli_state, monkeypatch):

@@ -71,6 +71,8 @@ sources are not written. `missing` may skip an approved output when the
 catalog already has the relevant metadata; it cannot check that during direct
 analysis. With `replace`, direct-input apply refuses to overwrite an existing
 nonempty `x-default` caption: its ownership is unknown and it may be manual.
+Folder traversal selects JPEG, PNG, TIFF, WebP, BMP, GIF, HEIC/HEIF, portable
+bitmap formats, and supported camera RAW extensions; other files are ignored.
 
 `--all-albums` overrides a YAML album selection. Florence setup happens
 automatically only when inference is needed; `apply` never loads the model.
