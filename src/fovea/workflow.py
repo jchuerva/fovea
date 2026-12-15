@@ -161,6 +161,10 @@ def _apply_direct_output(
             print(f"Skipped {name}: existing catalog metadata [{path}]")
             counts.skipped += 1
             return
+        if name == "caption" and policy is Policy.REPLACE and any(
+            str(comment or "").strip() for _, _, comment in snapshots[name]["rows"]
+        ):
+            raise ApplicationConflict("Cannot replace a nonempty caption of unknown ownership.")
         if manifest.get("application_catalog") is None:
             manifest["application_catalog"] = application.target
             _save(path.parent / "run.json", manifest)

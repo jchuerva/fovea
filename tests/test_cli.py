@@ -229,6 +229,7 @@ def test_direct_replace_does_not_overwrite_unknown_caption(caption_catalog, cli_
     assert file_hash(caption_catalog.database_path) == before
     assert default_caption(caption_catalog) == "Manual"
     assert not list(path.parent.glob("*.backup.db"))
+    assert "application_catalog" not in json.loads((path.parent / "run.json").read_text())
 
 
 def test_direct_run_cannot_be_rebound_to_another_catalog(
