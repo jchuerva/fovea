@@ -1,3 +1,6 @@
+import json
+import os
+import shutil
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -7,6 +10,7 @@ import pytest
 
 from conftest import file_hash
 from fovea import cli, workflow
+from fovea.catalog import application
 from fovea.models import AnalysisResult, ModelProviderError, ModelProviderErrorCode, ProviderOutput
 from fovea.run_store import load_record
 from fovea.runtime import SELECTION
@@ -267,3 +271,191 @@ def test_replay_after_catalog_commit_before_receipt_does_not_write_again(
     assert file_hash(caption_catalog.database_path) == committed
     assert len(list((cli_state[0] / "runs").glob("*/*.backup.db"))) == 1
     assert analyzer.requests == ["caption"] and analyzer.starts == 1
+
+
+def catalog_dump(path):
+    with closing(sqlite3.connect(path)) as connection:
+        return {
+            table: connection.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
+            for table in ("ImageComments", "Tags", "ImageTags", "TagsTree", "Images")
+        }
+
+
+def analyzed_record(fixture, cli_state, monkeypatch, *options):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(fixture, cli_state, "--enable-florence", *options)
+    assert cli.main(["analyze", *args]) == 0
+    return analyzer, args, result_file(cli_state)
+
+
+def test_backup_is_consistent_and_restores_original_metadata(
+    caption_catalog, cli_state, monkeypatch, tmp_path,
+):
+    original_metadata = catalog_dump(caption_catalog.database_path)
+    originals = {path: file_hash(path) for path in caption_catalog.original_files}
+    FakeAnalyzer(monkeypatch)
+    assert cli.main(["run", *generation_args(caption_catalog, cli_state, "--enable-florence")]) == 0
+    assert catalog_dump(caption_catalog.database_path) != original_metadata
+    backup, = result_file(cli_state).parent.glob("*.backup.db")
+    with closing(sqlite3.connect(backup)) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+    restored = tmp_path / "restore" / "digikam4.db"
+    restored.parent.mkdir()
+    shutil.copy(backup, restored)
+    assert catalog_dump(restored) == original_metadata
+    assert {path: file_hash(path) for path in originals} == originals
+
+
+def test_failed_backup_is_reported_and_leaves_catalog_unwritten(
+    caption_catalog, cli_state, monkeypatch, capsys,
+):
+    FakeAnalyzer(monkeypatch)
+
+    def fail_backup(database, backup):
+        raise OSError("backup disk full")
+
+    before = file_hash(caption_catalog.database_path)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    with monkeypatch.context() as patch:
+        patch.setattr(application, "backup_catalog", fail_backup)
+        assert cli.main(["run", *args]) == 1
+    assert file_hash(caption_catalog.database_path) == before
+    path = result_file(cli_state)
+    state = load_record(path)["outputs"]["caption"]
+    assert state["error"]["stage"] == "application"
+    assert "backup disk full" in state["error"]["message"]
+    assert "receipt" not in state
+    output = capsys.readouterr().out
+    assert "1 pending application" in output and "Failures: 1" in output
+    assert not list(path.parent.glob("*.backup.db"))
+
+    assert cli.main(["apply", "--run", path.parent.name]) == 0
+    assert default_caption(caption_catalog) == "Generated caption"
+
+
+def test_failed_json_write_is_reported_and_blocks_the_catalog_write(
+    caption_catalog, cli_state, monkeypatch, capsys,
+):
+    _, args, path = analyzed_record(caption_catalog, cli_state, monkeypatch, "--tags", "off")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed caption"
+    workflow.save_json(path, record)
+    before = file_hash(caption_catalog.database_path)
+
+    def fail_save(path, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(workflow, "save_json", fail_save)
+    assert cli.main(["apply", "--run", path.parent.name]) == 1
+    captured = capsys.readouterr()
+    assert "Persistence failed" in captured.err and "disk full" in captured.err
+    assert "1 applied" not in captured.out
+    assert file_hash(caption_catalog.database_path) == before
+    assert "prepared" not in load_record(path)["outputs"]["caption"]
+    assert not list(path.parent.glob("*.backup.db"))
+
+
+@pytest.mark.parametrize("damage", [
+    "truncated", "invalid-tag", "approval-without-generation", "wrong-schema", "wrong-filename",
+])
+def test_malformed_review_record_is_reported_and_not_applied(
+    caption_catalog, cli_state, monkeypatch, capsys, damage,
+):
+    _, _, path = analyzed_record(caption_catalog, cli_state, monkeypatch)
+    record = load_record(path)
+    record["approved"] = {"caption": "Approved caption", "tags": ["vehicle"]}
+    if damage == "invalid-tag":
+        record["approved"]["tags"] = ["bad/label"]
+    elif damage == "approval-without-generation":
+        record["generated"]["caption"] = None
+    elif damage == "wrong-schema":
+        record["schema"] = "unknown"
+    if damage == "truncated":
+        path.write_text(json.dumps(record)[:40])
+    elif damage == "wrong-filename":
+        path.rename(path.with_name("image-99.json"))
+        path = path.with_name("image-99.json")
+        path.write_text(json.dumps(record))
+    else:
+        path.write_text(json.dumps(record))
+    before = file_hash(caption_catalog.database_path)
+    capsys.readouterr()
+
+    assert cli.main(["apply", "--run", path.parent.name]) == 1
+    captured = capsys.readouterr()
+    assert "result file" in captured.err and "0 applied" in captured.out
+    assert "Failures: 1" in captured.out
+    assert file_hash(caption_catalog.database_path) == before
+    assert not list(path.parent.glob("*.backup.db"))
+
+
+@pytest.mark.parametrize("retry_with", ["apply", "run"])
+def test_stop_after_preparation_replays_without_inference_or_overwriting_newer_metadata(
+    caption_catalog, cli_state, monkeypatch, retry_with, capsys,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    with monkeypatch.context() as patch:
+        def interrupted(self, *arguments, **options):
+            raise KeyboardInterrupt
+
+        patch.setattr(workflow.CatalogApplication, "apply", interrupted)
+        assert cli.main(["run", *args]) == 130
+    path = result_file(cli_state)
+    state = load_record(path)["outputs"]["caption"]
+    assert state["prepared"]["value"] == "Generated caption" and "receipt" not in state
+    assert default_caption(caption_catalog) == ""
+
+    with closing(sqlite3.connect(caption_catalog.database_path)) as connection, connection:
+        connection.execute("UPDATE ImageComments SET comment='Newer manual' WHERE imageid=16")
+    newer = file_hash(caption_catalog.database_path)
+    retry = ["apply", "--run", path.parent.name] if retry_with == "apply" else ["run", *args]
+    capsys.readouterr()
+    assert cli.main(retry) == 1
+    assert "caption changed" in capsys.readouterr().out
+    assert default_caption(caption_catalog) == "Newer manual"
+    assert file_hash(caption_catalog.database_path) == newer
+    assert "receipt" not in load_record(path)["outputs"]["caption"]
+    assert analyzer.requests == ["caption"] and analyzer.starts == 1
+
+
+@pytest.mark.parametrize("retry_with", ["apply", "run"])
+def test_stop_after_preparation_replay_applies_once_without_repeating_inference(
+    caption_catalog, cli_state, monkeypatch, retry_with,
+):
+    analyzer = FakeAnalyzer(monkeypatch)
+    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    with monkeypatch.context() as patch:
+        def interrupted(self, *arguments, **options):
+            raise KeyboardInterrupt
+
+        patch.setattr(workflow.CatalogApplication, "apply", interrupted)
+        assert cli.main(["run", *args]) == 130
+    path = result_file(cli_state)
+    retry = ["apply", "--run", path.parent.name] if retry_with == "apply" else ["run", *args]
+    assert cli.main(retry) == 0
+    assert default_caption(caption_catalog) == "Generated caption"
+    assert load_record(path)["outputs"]["caption"]["receipt"]
+    assert analyzer.requests == ["caption"] and analyzer.starts == 1
+
+
+def test_replaced_catalog_blocks_apply_without_touching_either_file(
+    caption_catalog, cli_state, monkeypatch, tmp_path,
+):
+    _, _, path = analyzed_record(caption_catalog, cli_state, monkeypatch, "--tags", "off")
+    record = load_record(path)
+    record["approved"]["caption"] = "Reviewed caption"
+    workflow.save_json(path, record)
+    database = caption_catalog.database_path
+    replacement = tmp_path / "replacement.db"
+    shutil.copy(database, replacement)
+    old_inode = database.stat().st_ino
+    os.replace(replacement, database)
+    assert database.stat().st_ino != old_inode
+    before = file_hash(database)
+
+    assert cli.main(["apply", "--run", path.parent.name]) == 1
+    assert file_hash(database) == before
+    assert default_caption(caption_catalog) == ""
+    assert not list(path.parent.glob("*.backup.db"))

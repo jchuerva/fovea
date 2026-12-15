@@ -2,8 +2,8 @@
 
 For the [CLI workflow](../openspec/changes/add-cli-analysis-workflow/proposal.md),
 source checks, offline package/entry-point checks, and strict OpenSpec
-validation passed. The pytest suite and all manual catalog and real-model
-checks below are **NOT RUN**. Historical smoke evidence does not validate
+validation passed. Synthetic, fake-provider pytest coverage now exists for
+the gates marked below; all manual catalog and real-model checks are **NOT RUN**. Historical smoke evidence does not validate
 the new selection, review, or recovery behavior.
 
 ## Safety rules
@@ -17,6 +17,11 @@ the new selection, review, or recovery behavior.
 - Mark every unexecuted check as `NOT RUN`.
 
 ## CLI validation gates
+
+Automated synthetic coverage (`tests/test_cli.py`, `tests/test_catalog_application.py`):
+backup integrity and restore of a disposable copy, failed backup and failed JSON
+writes, malformed review records, stop-after-preparation replay, and catalog
+identity replacement. Real digiKam, real-media, and real-model checks remain **NOT RUN**.
 
 | Gate | Acceptance evidence |
 |---|---|
