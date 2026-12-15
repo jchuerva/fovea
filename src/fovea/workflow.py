@@ -23,13 +23,17 @@ from fovea.models import AnalysisCapability, ModelProviderError, ProviderRequest
 from fovea.run_store import (
     OUTPUTS, RunStore, Value, catalog_identity, new_record, pending_key, save_json, valid_value,
 )
-from fovea.runtime import SELECTION, Analyzer, florence_runtime
+from fovea.runtime import Analyzer, florence_runtime, selection_for
 
 Record = Tuple[Path, dict]
 History = Dict[tuple, List[Record]]
-MODEL = {
-    "provider": SELECTION.provider, "id": SELECTION.model_id, "revision": SELECTION.revision,
-}
+
+
+def model_provenance(model_id: str) -> dict:
+    selection = selection_for(model_id)
+    return {
+        "provider": selection.provider, "id": selection.model_id, "revision": selection.revision,
+    }
 
 
 def now() -> str:
@@ -229,7 +233,9 @@ def _requests(
     return tuple(name for name in generate if not (retry and name in completed)), staged
 
 
-def _infer(runtime: Analyzer, name: str, source: Path, fingerprint: str) -> Tuple[Value, str]:
+def _infer(
+    runtime: Analyzer, model: dict, name: str, source: Path, fingerprint: str,
+) -> Tuple[Value, str]:
     request = ProviderRequest(
         request_id=uuid4().hex, capability=AnalysisCapability(name),
         source_reference=uuid4().hex, source_fingerprint=fingerprint, source_path=str(source),
@@ -239,8 +245,8 @@ def _infer(runtime: Analyzer, name: str, source: Path, fingerprint: str) -> Tupl
     if (
         result.capability != request.capability
         or result.source_reference != request.source_reference
-        or result.source_fingerprint != fingerprint or result.provider != MODEL["provider"]
-        or result.model_id != MODEL["id"] or result.model_revision != MODEL["revision"]
+        or result.source_fingerprint != fingerprint or result.provider != model["provider"]
+        or result.model_id != model["id"] or result.model_revision != model["revision"]
         or not isinstance(value, (str, list)) or not valid_value(name, value)
     ):
         raise ValueError(f"Florence returned invalid {name} data or provenance.")
@@ -251,6 +257,7 @@ def generate_run(
     settings: Settings, state: Path, target: dict, counts: Counts, *, automatic: bool,
 ) -> None:
     settings = replace(settings, database=Path(target["path"]))
+    model = model_provenance(settings.model)
     candidates = select_candidates(settings)
     policies = {name: getattr(settings, name).value for name in OUTPUTS
                 if getattr(settings, name) is not Policy.OFF}
@@ -258,7 +265,7 @@ def generate_run(
         counts.skipped += len(candidates)
         return
     store = RunStore(state)
-    history = store.history(target, MODEL)
+    history = store.history(target, model)
     work = []
     for candidate in candidates:
         records = {}
@@ -284,7 +291,7 @@ def generate_run(
         nonlocal directory
         if directory is None:
             directory = store.create({
-                "catalog": target, "model": MODEL, "started_at": now(),
+                "catalog": target, "model": model, "started_at": now(),
                 "command": "run" if automatic else "analyze",
                 "settings": {
                     "album_ids": settings.album_ids, "outputs": policies,
@@ -305,7 +312,7 @@ def generate_run(
         except (ApplicationConflict, OSError) as error:
             path = current_run() / f"image-{photo['id']}.json"
             data = new_record(photo, {name: policies[name] for name in records})
-            data["model"] = MODEL
+            data["model"] = model
             for name in records:
                 _failure(counts, (path, data), name, "source", error)
             continue
@@ -337,7 +344,7 @@ def generate_run(
                 continue
             path = current_run() / f"image-{photo['id']}.json"
             data = new_record(photo, {name: policies[name] for name in generate})
-            data["model"] = MODEL
+            data["model"] = model
             for name in generate:
                 try:
                     if resolve_photo(roots, photo) != source:
@@ -350,12 +357,14 @@ def generate_run(
                     continue
                 if runtime is None:
                     try:
-                        runtime = stack.enter_context(florence_runtime(state, current_run()))
+                        runtime = stack.enter_context(florence_runtime(
+                            state, current_run(), selection_for(settings.model),
+                        ))
                     except (OSError, RuntimeError) as error:
                         _failure(counts, (path, data), name, "setup", error)
                         return
                 try:
-                    value, analyzed_at = _infer(runtime, name, source, fingerprint)
+                    value, analyzed_at = _infer(runtime, model, name, source, fingerprint)
                 except (ModelProviderError, ValueError) as error:
                     _failure(counts, (path, data), name, "inference", error)
                     continue

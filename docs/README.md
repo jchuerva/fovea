@@ -25,7 +25,7 @@ later work, not dependencies of the photo-caption workflow. See the
 
 - [Architecture](ARCHITECTURE.md): ownership and data flow.
 - [Catalog](CATALOG.md): selection, source safety, and permitted writes.
-- [Models](MODEL_PROVIDERS.md): Florence tasks, setup, and model comparisons.
+- [Models](MODEL_PROVIDERS.md): Florence tasks, selectable models, and setup.
 - [MobileCLIP candidates](MOBILECLIP_COMPARISON.md): future embedding-provider
   options and target-hardware validation.
 - [Storage](STORAGE.md): review files, markers, application, and recovery.

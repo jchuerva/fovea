@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Mapping, Optional
 
@@ -13,10 +14,42 @@ if TYPE_CHECKING:
     from PIL.Image import Image
 
 FLORENCE_PROVIDER_ID = "florence-2"
-FLORENCE_MODEL_ID = "microsoft/Florence-2-base-ft"
-FLORENCE_MODEL_REVISION = "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e"
 FLORENCE_CAPTION_TASK = "<MORE_DETAILED_CAPTION>"
 FLORENCE_DETECTION_TASK = "<OD>"
+
+
+@dataclass(frozen=True)
+class FlorenceModel:
+    id: str
+    revision: str
+
+
+FLORENCE_MODELS: Dict[str, FlorenceModel] = {
+    model.id: model
+    for model in (
+        FlorenceModel(
+            "microsoft/Florence-2-base-ft",
+            "f6c1a25888ffc1d945ee8a1a77ac833c7303d46e",
+        ),
+        FlorenceModel(
+            "microsoft/Florence-2-large-ft",
+            "4a12a2b54b7016a48a22037fbd62da90cd566f2a",
+        ),
+    )
+}
+FLORENCE_MODEL_ID = "microsoft/Florence-2-base-ft"
+FLORENCE_MODEL_REVISION = FLORENCE_MODELS[FLORENCE_MODEL_ID].revision
+
+
+def florence_model(model_id: str) -> FlorenceModel:
+    try:
+        return FLORENCE_MODELS[model_id]
+    except KeyError:
+        supported = ", ".join(FLORENCE_MODELS)
+        message = f"Unsupported Florence model '{model_id}'. Supported: {supported}."
+        raise ValueError(message) from None
+
+
 RAW_SUFFIXES = frozenset(
     {".arw", ".cr2", ".cr3", ".dng", ".nef", ".nrw", ".orf", ".pef", ".raf", ".rw2", ".srw"}
 )

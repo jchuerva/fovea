@@ -13,10 +13,16 @@ from fovea.models import (
     SupervisedInferenceWorker,
 )
 from fovea.models.florence2 import (
-    FLORENCE_MODEL_ID, FLORENCE_MODEL_REVISION, FLORENCE_PROVIDER_ID, Florence2CaptionProvider,
+    FLORENCE_MODEL_ID, FLORENCE_PROVIDER_ID, Florence2CaptionProvider, florence_model,
 )
 
-SELECTION = ProviderSelection(FLORENCE_PROVIDER_ID, FLORENCE_MODEL_ID, FLORENCE_MODEL_REVISION)
+
+def selection_for(model_id: str) -> ProviderSelection:
+    model = florence_model(model_id)
+    return ProviderSelection(FLORENCE_PROVIDER_ID, model.id, model.revision)
+
+
+SELECTION = selection_for(FLORENCE_MODEL_ID)
 
 
 class Analyzer(Protocol):
@@ -50,7 +56,9 @@ class _RuntimeClient:
 
 
 @contextmanager
-def florence_runtime(state: Path, directory: Path) -> Iterator[Analyzer]:
+def florence_runtime(
+    state: Path, directory: Path, selection: ProviderSelection = SELECTION,
+) -> Iterator[Analyzer]:
     uv = shutil.which("uv")
     if uv is None:
         raise RuntimeError("Install uv and make sure it is on PATH before running Florence.")
@@ -70,7 +78,7 @@ def florence_runtime(state: Path, directory: Path) -> Iterator[Analyzer]:
         except subprocess.SubprocessError as error:
             raise RuntimeError(f"Florence setup failed. See {log_path}.") from error
         with subprocess.Popen(
-            [str(environment / "bin" / "python"), "-m", "fovea.runtime"],
+            [str(environment / "bin" / "python"), "-m", "fovea.runtime", selection.model_id],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
             encoding="utf-8",
         ) as process:
@@ -90,12 +98,13 @@ def florence_runtime(state: Path, directory: Path) -> Iterator[Analyzer]:
                     process.wait()
 
 
-def main() -> None:
+def main(argv: list[str]) -> None:
+    selection = selection_for(argv[0]) if argv else SELECTION
     # Reserve the pipe for protocol messages; model/worker output goes to runtime.log.
     with os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8") as replies:
         os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-        provider = Florence2CaptionProvider(SELECTION)
-        with SupervisedInferenceWorker(provider, SELECTION, timeout_seconds=900) as worker:
+        provider = Florence2CaptionProvider(selection)
+        with SupervisedInferenceWorker(provider, selection, timeout_seconds=900) as worker:
             for line in sys.stdin:
                 request = ProviderRequest.from_dict(json.loads(line))
                 try:
@@ -106,4 +115,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
