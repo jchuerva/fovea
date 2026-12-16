@@ -40,7 +40,7 @@ Each implementation step adds its focused tests. When test execution is
 authorized, use the smallest relevant selectors first; after integration:
 
 ```bash
-uv run --locked pytest -q
+uv run --locked --group dev pytest -q
 python3 scripts/lint.py
 openspec validate add-cli-analysis-workflow --strict
 ```
@@ -57,7 +57,7 @@ catalogs are not test prerequisites.
 ## Manual CLI checklist
 
 Use a disposable catalog with JPEG, HEIC, and RAW samples. Close digiKam before
-any `run` or `apply`. Use `uv run --locked --no-dev fovea` to invoke the commands.
+any `run` or `apply`. Use `uv run --locked fovea` to invoke the commands.
 
 1. Enable Florence and both outputs. Run `analyze` with an image file and a
    folder containing nested images. Confirm the direct results are reviewable

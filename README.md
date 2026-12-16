@@ -38,20 +38,22 @@ invocation and never rewrite it. Use `--config` for another settings file.
 ## Analyze and Apply
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Development dependencies are excluded by default; add `--group dev` when
+running tests.
 Run these commands from the checkout:
 
 ```bash
 # Analyze files and folders recursively without reading digiKam.
-uv run --locked --no-dev fovea analyze /absolute/path/to/photo.jpg /absolute/path/to/photos
+uv run --locked fovea analyze /absolute/path/to/photo.jpg /absolute/path/to/photos
 
 # After reviewing the JSON, bind this direct-input run to a catalog.
-uv run --locked --no-dev fovea apply --run RUN_ID --database /absolute/path/to/digikam4.db
+uv run --locked fovea apply --run RUN_ID --database /absolute/path/to/digikam4.db
 
 # Run analysis and application for explicit images.
-uv run --locked --no-dev fovea run --database /absolute/path/to/digikam4.db /absolute/path/to/photos
+uv run --locked fovea run --database /absolute/path/to/digikam4.db /absolute/path/to/photos
 
 # Generate only tags for the selected direct inputs.
-uv run --locked --no-dev fovea analyze --caption false --tags true /absolute/path/to/photos
+uv run --locked fovea analyze --caption false --tags true /absolute/path/to/photos
 ```
 
 For direct inputs, Fovea records each source's absolute canonical path and

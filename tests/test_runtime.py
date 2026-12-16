@@ -17,8 +17,8 @@ def test_install_uses_locked_dependencies_and_launches_the_isolated_python(monke
         pass
 
     env = str(tmp_path / "florence-runtime")
-    assert sync.call_args.args[0][:6] == [
-        "/usr/local/bin/uv", "sync", "--locked", "--extra", "florence", "--no-dev",
+    assert sync.call_args.args[0][:5] == [
+        "/usr/local/bin/uv", "sync", "--locked", "--extra", "florence",
     ]
     assert sync.call_args.kwargs["env"]["UV_PROJECT_ENVIRONMENT"] == env
     assert launch.call_args.args[0] == [

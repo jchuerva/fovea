@@ -70,7 +70,7 @@ def florence_runtime(
         print(f"Preparing Florence runtime; log: {log_path}", flush=True)
         try:
             subprocess.run(
-                [uv, "sync", "--locked", "--extra", "florence", "--no-dev",
+                [uv, "sync", "--locked", "--extra", "florence",
                  "--project", str(PROJECT_DIRECTORY), "--python", sys.executable],
                 env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(environment)},
                 stdout=log, stderr=log, check=True, timeout=1800,
