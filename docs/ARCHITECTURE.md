@@ -42,7 +42,8 @@ persistent storage/write failures. It is not another service.
 |---|---|
 | `analyze PATH...` | Require image paths or folders; recursively select direct inputs, generate enabled outputs, and save unapproved v2 results without reading a catalog. |
 | `apply` | Read one run, bind direct inputs to an explicitly supplied catalog, validate approvals/preconditions, apply, save receipts. |
-| `run` | Select, generate, save, automatically approve new outputs, apply. |
+| `run PATH...` | Analyze direct image inputs, automatically approve generated outputs, and apply them to the configured catalog. |
+| `run` without paths | Select catalog photos, generate missing work, automatically approve new outputs, and apply. |
 
 The commands share functions rather than invoking independent copies of the
 pipeline. Apply requires no model dependencies. Run never auto-approves old
@@ -53,8 +54,9 @@ For `run`, eligibility is queried in batches before resolving sources. A transie
 in-memory lookup of saved JSON records avoids repeating compatible inference.
 There is no persistent queue database or derived search index in this workflow.
 Direct-input analysis instead records canonical source paths and SHA-256
-fingerprints; catalog metadata and native identity are resolved only at apply.
-`on` generates a suggestion for every selected source; safe apply may skip
+fingerprints; for path-based `run`, catalog metadata and native identity are
+resolved only during application.
+`true` generates a suggestion for every selected source; safe apply may skip
 existing metadata without changing what was generated.
 
 ## Runtime

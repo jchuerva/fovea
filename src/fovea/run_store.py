@@ -139,7 +139,7 @@ class RunStore:
             or not (
                 _valid_catalog(target)
                 or (target is None and "catalog" in manifest
-                    and manifest.get("command") == "analyze")
+                    and manifest.get("command") in ("analyze", "run"))
             )
             or not isinstance(model, dict)
             or any(not isinstance(model.get(key), str) or not model[key]

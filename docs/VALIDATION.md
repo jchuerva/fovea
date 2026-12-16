@@ -25,8 +25,8 @@ identity replacement. Real digiKam, real-media, and real-model checks remain **N
 
 | Gate | Acceptance evidence |
 |---|---|
-| Configuration | `on`/`off` defaults, YAML, and explicit CLI precedence; unchanged YAML; invalid fields/types, models, paths, and run-only album selections fail before setup. |
-| Selection and reads | `analyze` requires image paths or folders, recursively selects supported images, deduplicates overlaps, and does not read a catalog; `run` retains whole-catalog and exact-album selection. |
+| Configuration | `true`/`false` defaults, YAML booleans, and explicit CLI precedence; unchanged YAML; invalid fields/types, models, paths, and run-only album selections fail before setup. |
+| Selection and reads | `analyze` requires image paths or folders, recursively selects supported images, deduplicates overlaps, and does not read a catalog; `run` accepts direct paths or whole-catalog/exact-album selection. |
 | Independent generation | Caption-only and tag-only requests, zero labels, partial failure, HEIC/RAW decoding, model reuse, and worker crash/timeout recovery. |
 | Review files | Durable writes, null versus empty approvals, original suggestions retained, malformed records reported, compatible pending reuse, and no automatic approval of older review work. |
 | Native writes | Default-caption and Florence-tag boundaries, legacy namespace handling, atomic markers, preserved unrelated metadata, and no schema changes. |
@@ -67,9 +67,10 @@ any `run` or `apply`. Use `uv run --locked --no-dev fovea` to invoke the command
    the edited tags land in digiKam without changing the unapproved caption or
    the generated suggestions in JSON. Also try `[]` on another photo: its
    applied marker should prevent repeated missing-tag inference.
-3. Run `run --all-albums` on the copy. Exercise caption/tag `on` and `off`
-   independently, including a manual or translated caption and unrelated tags.
-   Confirm an unknown album or empty YAML selection is rejected.
+3. Run `run --all-albums` on the copy to override a configured `catalog.album_ids`
+   subset. Also run `run` with direct files/folders; exercise caption/tag
+   `true` and `false` independently, including a manual or translated caption
+   and unrelated tags. Confirm an unknown album or empty YAML selection is rejected.
 4. Hold a SQLite write lock against the disposable catalog, apply an approved
    result, release the lock, and retry the same run without inference. Separately,
    change a targeted caption or source after analysis and confirm a conflict.

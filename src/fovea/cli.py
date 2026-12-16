@@ -5,7 +5,9 @@ from typing import Optional, Sequence
 from fovea.catalog.errors import CatalogError
 from fovea.config import database_path, load_settings, parse_args
 from fovea.run_store import STATE_DIRECTORY, RunStore, catalog_lock, run_lock
-from fovea.workflow import Counts, analyze_paths, apply_run, generate_run, require_catalog
+from fovea.workflow import (
+    Counts, analyze_paths, apply_run, generate_run, require_catalog, run_paths,
+)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -36,12 +38,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     apply_run(store, directory, manifest, counts, target=target)
         else:
             settings = load_settings(args)
+            stage = args.command
+            if stage == "run" and args.paths and (args.album_ids or args.all_albums):
+                raise ValueError("Image paths cannot be combined with album selection.")
             if not settings.enabled:
                 print("Florence generation is disabled; no analysis or application was performed.")
                 return 0
-            stage = args.command
             if stage == "analyze":
                 analyze_paths(settings, STATE_DIRECTORY, args.paths, counts)
+            elif args.paths:
+                assert settings.database is not None
+                target = require_catalog(settings.database)
+                with catalog_lock(STATE_DIRECTORY, target):
+                    require_catalog(settings.database, target)
+                    run_paths(settings, STATE_DIRECTORY, target, args.paths, counts)
             else:
                 assert settings.database is not None
                 target = require_catalog(settings.database)

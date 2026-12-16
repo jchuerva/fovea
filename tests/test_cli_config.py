@@ -21,20 +21,44 @@ def test_analyze_requires_images_and_never_uses_catalog_settings(tmp_path):
         parse_args(["analyze", "--album-id", "7", "/photos/image.jpg"])
 
 
-def test_cli_overrides_on_off_outputs_without_writing_yaml(tmp_path):
+def test_run_paths_ignore_yaml_album_selection(tmp_path):
+    config = tmp_path / "settings.yaml"
+    config.write_text(
+        "catalog: {database: /photos/digikam4.db, album_ids: [7]}\n"
+    )
+    settings = load_settings(
+        parse_args(["run", "/photos/image.jpg"]),
+        default_config=config,
+    )
+    assert settings.album_ids is None
+
+
+def test_all_albums_overrides_yaml_album_selection(tmp_path):
+    config = tmp_path / "settings.yaml"
+    config.write_text(
+        "catalog: {database: /photos/digikam4.db, album_ids: [7]}\n"
+    )
+    settings = load_settings(
+        parse_args(["run", "--all-albums"]),
+        default_config=config,
+    )
+    assert settings.album_ids is None
+
+
+def test_cli_overrides_boolean_outputs_without_writing_yaml(tmp_path):
     config = tmp_path / "settings.yaml"
     yaml_text = (
         "catalog: {database: /photos/digikam4.db, album_ids: [7, 9]}\n"
-        "florence: {enabled: true}\noutputs: {caption: 'off', tags: 'on'}\n"
+        "florence: {enabled: true}\noutputs: {caption: false, tags: true}\n"
     )
     config.write_text(yaml_text)
-    args = parse_args(["run", "--album-id", "5", "--album-id", "3", "--tags", "off"])
+    args = parse_args(["run", "--album-id", "5", "--album-id", "3", "--tags", "false"])
     settings = load_settings(args, default_config=config)
     assert (settings.album_ids, settings.enabled, settings.caption, settings.tags) == (
         (5, 3), True, Policy.OFF, Policy.OFF,
     )
     direct = load_settings(
-        parse_args(["analyze", "/photos/image.jpg", "--caption", "off"]),
+        parse_args(["analyze", "/photos/image.jpg", "--caption", "false"]),
         default_config=config,
     )
     assert direct.database is None and direct.caption is Policy.OFF
@@ -58,8 +82,9 @@ def test_settings_example_uses_parseable_output_switches():
     ("florence: {enabled: 'true'}", "boolean"),
     ("florence: {model: unknown/model}", "Unsupported Florence model"),
     ("catalog: {unknown: true}", "catalog must"),
-    ("outputs: {tags: false}", "outputs.tags must be 'on' or 'off'"),
-    ("outputs: {tags: replace}", "outputs.tags must be 'on' or 'off'"),
+    ("outputs: {tags: 'false'}", "outputs.tags must be a boolean"),
+    ("outputs: {tags: replace}", "outputs.tags must be a boolean"),
+    ("outputs: {tags: on}", "outputs.tags must be a boolean"),
 ])
 def test_invalid_run_settings_rejected(tmp_path, text, match):
     config = tmp_path / "settings.yaml"
@@ -94,3 +119,17 @@ def test_unknown_cli_model_is_rejected(tmp_path):
     args = parse_args(["run", *DB, "--model", "other/model"])
     with pytest.raises(ValueError, match="Unsupported Florence model"):
         load_settings(args, default_config=tmp_path / "a")
+
+
+def test_cli_output_switches_accept_only_true_or_false(tmp_path):
+    with pytest.raises(SystemExit):
+        parse_args(["analyze", "--caption", "on", "/photos/image.jpg"])
+    with pytest.raises(SystemExit):
+        parse_args(["analyze", "--tags", "off", "/photos/image.jpg"])
+    settings = load_settings(
+        parse_args([
+            "analyze", "--caption", "false", "--tags", "true", "/photos/image.jpg",
+        ]),
+        default_config=tmp_path / "missing.yaml",
+    )
+    assert settings.caption is Policy.OFF and settings.tags is Policy.MISSING

@@ -13,8 +13,8 @@ The [README](../README.md) describes the configuration and commands.
 - Local JSON records preserve generated suggestions, approvals, and recoverable
   application state without a second database.
 - Original media is read-only. The native catalog schema is never extended.
-- Captions and Florence tags have independent on/off generation switches.
-- `analyze` accepts only image paths and folders; `run` is catalog-aware.
+- Captions and Florence tags have independent boolean generation switches.
+- `analyze` accepts image paths and folders; `run` accepts paths or catalog selection.
 - The three run-once operations are analyze, apply, and the complete automatic run.
 
 No web UI, REST service, continuous watcher, video processing, embeddings, or

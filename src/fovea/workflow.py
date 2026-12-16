@@ -359,16 +359,19 @@ def _input_files(paths: List[Path]) -> List[Path]:
     return sorted(sources)
 
 
-def analyze_paths(settings: Settings, state: Path, paths: List[Path], counts: Counts) -> None:
+def analyze_paths(
+    settings: Settings, state: Path, paths: List[Path], counts: Counts, *,
+    command: str = "analyze",
+) -> Optional[Path]:
     sources = _input_files(paths)
     policies = {name: getattr(settings, name).value for name in OUTPUTS
                 if getattr(settings, name) is not Policy.OFF}
     if not sources or not policies:
         counts.skipped += len(sources)
-        return
+        return None
     model = model_provenance(settings.model)
     directory = RunStore(state).create({
-        "catalog": None, "model": model, "started_at": now(), "command": "analyze",
+        "catalog": None, "model": model, "started_at": now(), "command": command,
         "settings": {"outputs": policies, "enabled": settings.enabled, "model": settings.model},
     })
     print(f"Run {directory.name}: {directory}")
@@ -417,8 +420,31 @@ def analyze_paths(settings: Settings, state: Path, paths: List[Path], counts: Co
                 data["outputs"][name]["generated_at"] = analyzed_at
                 _save(path, data)
                 counts.generated += 1
-                counts.review += 1
+                if command == "analyze":
+                    counts.review += 1
             _progress(index, len(sources))
+    return directory
+
+
+def run_paths(
+    settings: Settings, state: Path, target: dict, paths: List[Path], counts: Counts,
+) -> None:
+    directory = analyze_paths(settings, state, paths, counts, command="run")
+    if directory is None:
+        return
+
+    store = RunStore(state)
+    manifest = store.manifest(directory)
+    for path, data in store.records(directory):
+        changed = False
+        for name in data["outputs"]:
+            value = data["generated"][name]
+            if value is not None:
+                data["approved"][name] = value
+                changed = True
+        if changed:
+            _save(path, data)
+    apply_run(store, directory, manifest, counts, target=target)
 
 
 def generate_run(

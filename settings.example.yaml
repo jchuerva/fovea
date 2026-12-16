@@ -9,5 +9,5 @@ florence:
   model: microsoft/Florence-2-base-ft
 
 outputs:
-  caption: "on"
-  tags: "on"
+  caption: true
+  tags: true

@@ -19,21 +19,23 @@ florence:
   model: microsoft/Florence-2-base-ft
 
 outputs:
-  caption: "on"
-  tags: "on"
+  caption: true
+  tags: true
 ```
 
-Set `enabled: true` when ready to generate results. `model` is optional (`--model` overrides it); it defaults to
-`microsoft/Florence-2-base-ft`, with `microsoft/Florence-2-large-ft` as an
-alternative. Results from different models are never treated as compatible.
-`outputs.caption` and `outputs.tags` are independent `on`/`off` generation
-switches. Direct-input `analyze` generates every enabled output for every
-selected image; it does not inspect a catalog or skip suggestions based on
-existing metadata. `run` remains the separate catalog-aware automatic workflow.
-Album IDs apply to `run` only.
+Set `enabled: true` when ready to generate results. `model` is optional
+(`--model` overrides it); it defaults to `microsoft/Florence-2-base-ft`, with
+`microsoft/Florence-2-large-ft` as an alternative. Results from different
+models are never treated as compatible.
+`outputs.caption` and `outputs.tags` are independent boolean generation
+switches (`true` to generate, `false` to disable). Direct-input `analyze`
+generates every enabled output for every selected image; it does not inspect a
+catalog or skip suggestions based on existing metadata. `run` can take
+paths/folders for analyze-then-apply, or use catalog album selection when no
+paths are supplied.
 
-CLI `--caption on|off` and `--tags on|off` override YAML for one invocation and
-never rewrite it. Use `--config` for another settings file.
+CLI `--caption true|false` and `--tags true|false` override YAML for one
+invocation and never rewrite it. Use `--config` for another settings file.
 
 ## Analyze and Apply
 
@@ -47,14 +49,17 @@ uv run --locked --no-dev fovea analyze /absolute/path/to/photo.jpg /absolute/pat
 # After reviewing the JSON, bind this direct-input run to a catalog.
 uv run --locked --no-dev fovea apply --run RUN_ID --database /absolute/path/to/digikam4.db
 
-# Run the separate catalog-aware automatic workflow.
+# Run analysis and application for explicit images.
+uv run --locked --no-dev fovea run --database /absolute/path/to/digikam4.db /absolute/path/to/photos
+
+# Or run the catalog-aware workflow for selected albums.
 uv run --locked --no-dev fovea run --album-id 12
 
 # Apply a catalog run to its saved target.
 uv run --locked --no-dev fovea apply --run RUN_ID
 
 # Generate only tags for the selected direct inputs.
-uv run --locked --no-dev fovea analyze --caption off --tags on /absolute/path/to/photos
+uv run --locked --no-dev fovea analyze --caption false --tags true /absolute/path/to/photos
 ```
 
 For direct inputs, Fovea records each source's absolute canonical path and
@@ -63,13 +68,15 @@ it matches that exact canonical path in the supplied catalog and verifies the
 target identity and source fingerprint. Unmatched, ambiguous, or changed
 sources are not written. Application may skip an approved output when the
 catalog already has the relevant metadata; this safeguard is independent of
-the `on`/`off` generation switches. Direct-input apply never overwrites an
+the generation switches. Direct-input apply never overwrites an
 existing nonempty caption of unknown ownership or removes existing tags.
 Folder traversal selects JPEG, PNG, TIFF, WebP, BMP, GIF, HEIC/HEIF, portable
 bitmap formats, and supported camera RAW extensions; other files are ignored.
 
-`--all-albums` overrides a YAML album selection for `run`. Florence setup happens
-automatically only when inference is needed; `apply` never loads the model.
+`run --all-albums` selects every catalog album and overrides YAML
+`catalog.album_ids`; use it only in catalog mode (without paths). Florence setup
+happens automatically only when inference is needed; `apply` never loads the
+model.
 Each command runs once and exits. A terminal progress bar shows "X of Y photos
 analyzed"; counts separate application, awaiting review, skips, and failures.
 

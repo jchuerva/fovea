@@ -22,17 +22,20 @@ catalog-scope route or weakening application safeguards.
 ### Separate command paths
 
 `analyze` requires one or more positional paths; it has no catalog-selection
-mode. Resolve readable
+mode. `run` accepts either paths or the existing catalog selection, never
+both. Path-based `run` uses the direct-input pipeline, then approves generated
+results and applies them to its required catalog. Resolve readable
 regular photo files to absolute canonical paths, traverse folders recursively,
 and deduplicate overlapping inputs by canonical path. Report inaccessible or
 unsupported inputs rather than inventing sources. Preserve independent output
 failures and existing model settings. Catalog database and album-selection
-options belong only to `run`; `analyze` has no catalog-selection mode.
-`run` remains the separate catalog-aware automatic workflow.
+options belong only to `run`; `analyze` has no catalog-selection mode. In
+catalog-mode `run`, `--all-albums` explicitly overrides any YAML
+`catalog.album_ids` selection and selects the entire catalog.
 
-Direct input cannot check catalog metadata or markers. `off` suppresses an
-output; `on` generates it for each selected source, even if the eventual
-catalog already contains metadata.
+Direct input cannot check catalog metadata or markers. Boolean `false`
+suppresses an output; `true` generates it for each selected source, even if the
+eventual catalog already contains metadata.
 Unapproved work stays unapproved. Compute SHA-256 around generation so changed
 sources do not yield accepted results with misleading provenance.
 
@@ -70,7 +73,7 @@ completion.
 
 Legacy direct-input results requesting caption replacement still refuse an
 existing nonempty `x-default` caption: its ownership is unknown and it may be
-manual. New analysis exposes only on/off generation controls and uses
+manual. New analysis exposes only boolean generation controls and uses
 missing-only application safety.
 
 Only approved outputs are considered. Continue to create a consistent backup

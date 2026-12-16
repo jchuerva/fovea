@@ -10,13 +10,16 @@ catalog, including when those files are not yet indexed.
 
 - Make `fovea analyze [options] PATH [PATH ...]` require direct files and recursive
   folders, without a database read or catalog-dependent eligibility checks.
-- Simplify independent caption/tag generation controls to `on` or `off`.
+- Configure independent caption/tag generation controls as YAML booleans (`true`
+  or `false`), with matching CLI literals.
 - Save reviewable v2 records with absolute canonical source paths and SHA-256,
   but no catalog identity, native IDs, or catalog metadata at generation time.
 - Bind direct-input runs using `fovea apply --run ID --database /absolute/path/to/digikam4.db`.
   Match exact canonical source paths and verify identity and fingerprints before
   applying approved outputs. Conservatively skip existing metadata at apply time.
-- Keep `run` as the separate catalog-aware automatic workflow.
+- Let `run` accept either image paths/folders or its existing catalog selection.
+  Path-based `run` composes direct-input analysis with automatic approval and
+  application; catalog selection remains available when no paths are supplied.
 
 ## Capabilities
 

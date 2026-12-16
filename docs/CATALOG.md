@@ -10,18 +10,20 @@ Fovea reads the native digiKam SQLite database in read-only mode. The first supp
 
 If the optional `Settings` table contains `keyword = "DBVersion"` and its value, Fovea reports that value as a safe diagnostic. The fixture uses `fixture-1`; the adapter intentionally reports the tested schema contract separately from the digiKam database version.
 
-Catalog discovery for `run` is limited to catalog records. It uses `Images.status = 1`
-and `Images.category = 1` for the initial photo scope, and never scans album
-directories for unindexed files. Direct-input mode instead recursively scans
-supplied files and folders without reading a catalog; it can analyze files not
-indexed by digiKam.
+Catalog-mode `run` discovery is limited to catalog records. It uses
+`Images.status = 1` and `Images.category = 1` for the initial photo scope, and
+never scans album directories for unindexed files. Direct-input `analyze` and
+path-based `run` recursively scan supplied files and folders; analysis does not
+read catalog metadata, while `run` later uses the catalog for safe application.
 
 ## CLI selection and source resolution
 
 The [CLI change](../openspec/changes/add-cli-analysis-workflow/proposal.md)
 replaces the earlier operator folder-subtree selection with exact album IDs.
-Omitting `catalog.album_ids` selects all catalog albums. An explicit empty list
-or unknown IDs is an error, not an instruction to broaden the scope.
+Omitting `catalog.album_ids` selects all catalog albums. `run --all-albums`
+also explicitly selects all albums, overriding a configured `catalog.album_ids`
+subset. An explicit empty list or unknown IDs is an error, not an instruction to
+broaden the scope.
 
 For `run`, determine pending caption/tag work from catalog metadata before
 opening source files. Existing captions do not suppress tagging.

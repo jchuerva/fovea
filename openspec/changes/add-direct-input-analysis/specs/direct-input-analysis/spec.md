@@ -22,12 +22,27 @@ Fovea MUST require `analyze [options] PATH [PATH ...]` with one or more image fi
 - **WHEN** an operator invokes analyze without paths or passes database/album-selection options
 - **THEN** argument parsing fails before any catalog access
 
-### Requirement: Keep the catalog-aware automatic workflow
-Fovea MUST retain `run` as the catalog-aware automatic workflow. Catalog-only database and album-selection arguments MUST remain on `run`.
+### Requirement: Support direct inputs and catalog selection in run
+Fovea MUST let `run` accept either one or more image files/folders or catalog
+selection options. With direct paths, it MUST generate catalog-free results,
+automatically approve successful outputs, and apply them to the configured
+catalog using the direct-input binding, fingerprint, conflict, backup, and
+recovery safeguards. Direct paths MUST NOT be combined with album-selection
+options. Without direct paths, `run` MUST retain catalog-aware automatic
+selection and application.
+
+#### Scenario: Direct-input automatic run
+- **WHEN** an operator invokes `run` with image paths or folders and a catalog
+- **THEN** Fovea analyzes those sources and automatically applies successful
+  generated outputs to exact matching catalog items
 
 #### Scenario: Catalog run
-- **WHEN** an operator invokes `run` with a catalog and album selection
+- **WHEN** an operator invokes `run` without paths and with a catalog/album selection
 - **THEN** Fovea uses catalog selection and eligibility checks before inference
+
+#### Scenario: All albums override configured selection
+- **WHEN** an operator invokes catalog-mode `run --all-albums`
+- **THEN** Fovea selects every catalog album, overriding YAML `catalog.album_ids`
 
 ### Requirement: Save catalog-free reviewable v2 results
 Fovea MUST persist successful direct-input outputs in reviewable v2 records containing an absolute canonical source path, SHA-256 fingerprint, model provenance, requested outputs, saved policies, original suggestions, independent approvals, and per-output status or errors. At generation time the run and its records MUST NOT contain catalog identity, native IDs, album data, catalog metadata, or catalog preconditions. Successful outputs MUST be durably saved and remain unapproved until reviewed.
@@ -46,8 +61,13 @@ Fovea MUST persist successful direct-input outputs in reviewable v2 records cont
 - **WHEN** one requested output succeeds and another fails
 - **THEN** Fovea durably retains the successful output and records the other failure independently
 
-### Requirement: Use simple output-generation switches
-Fovea MUST expose independent `on`/`off` generation switches for captions and tags. `on` MUST request that output for every selected source without consulting catalog metadata or detecting whether it was generated previously. Application MUST conservatively skip existing nonempty captions and already-applied tag outputs.
+### Requirement: Use boolean output-generation switches
+Fovea MUST expose independent boolean generation switches for captions and
+tags. YAML MUST use boolean `true` or `false`, and CLI values MUST be the
+literal `true` or `false`. `true` MUST request that output for every selected
+source without consulting catalog metadata or detecting whether it was
+generated previously. Application MUST conservatively skip existing nonempty
+captions and already-applied tag outputs.
 
 #### Scenario: Output enabled when metadata exists
 - **WHEN** direct-input analysis generates an enabled output for a source with existing target metadata
@@ -55,5 +75,5 @@ Fovea MUST expose independent `on`/`off` generation switches for captions and ta
 - **AND** application skips the suggestion when applying it would overwrite existing metadata
 
 #### Scenario: Output disabled
-- **WHEN** caption or tag generation is `off`
+- **WHEN** caption or tag generation is `false`
 - **THEN** Fovea does not request or store that output for the selected source

@@ -143,10 +143,16 @@ def test_invalid_direct_identity_is_rejected(tmp_path, change):
         load_record(path)
 
 
-def test_null_catalog_only_valid_for_analyze(tmp_path):
+def test_null_catalog_valid_for_direct_analyze_and_run(tmp_path):
     store = RunStore(tmp_path)
+    for command in ("analyze", "run"):
+        directory = store.create({
+            "catalog": None, "command": command,
+            "model": {"provider": "p", "id": "m", "revision": "r"},
+        })
+        assert store.manifest(directory)["command"] == command
     directory = store.create({
-        "catalog": None, "command": "run",
+        "catalog": None, "command": "apply",
         "model": {"provider": "p", "id": "m", "revision": "r"},
     })
     with pytest.raises(ValueError, match="manifest"):

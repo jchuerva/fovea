@@ -89,7 +89,7 @@ def test_direct_analysis_is_catalog_free_and_deduplicates_folders_and_files(
     monkeypatch.setattr(cli, "require_catalog", unexpected)
     monkeypatch.setattr(workflow, "select_candidates", unexpected)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(root), str(first),
     ]) == 0
     directory, = (cli_state[0] / "runs").iterdir()
@@ -123,7 +123,7 @@ def test_direct_analysis_accepts_explicit_file_list(tmp_path, cli_state, monkeyp
         source.write_bytes(source.name.encode())
     analyzer = FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         *(str(path) for path in sources),
     ]) == 0
     records = [
@@ -161,7 +161,7 @@ def test_direct_analysis_rejects_source_edit_during_inference(tmp_path, cli_stat
     source.write_bytes(b"original")
     FakeAnalyzer(monkeypatch, on_request=lambda request: source.write_bytes(b"changed"))
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 1
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -176,7 +176,7 @@ def test_direct_analysis_approved_result_applies_to_exact_catalog_source(
     source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
     analyzer = FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -193,13 +193,47 @@ def test_direct_analysis_approved_result_applies_to_exact_catalog_source(
     assert analyzer.requests == ["caption"]
 
 
+def test_run_with_image_paths_analyzes_and_applies_to_catalog(
+    caption_catalog, cli_state, monkeypatch, capsys,
+):
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    analyzer = FakeAnalyzer(monkeypatch)
+    assert cli.main([
+        "run", "--config", str(cli_state[1]), "--database", str(caption_catalog.database_path),
+        "--enable-florence", "--tags", "false", str(source.parent), str(source),
+    ]) == 0
+
+    path = result_file(cli_state)
+    record = load_record(path)
+    manifest = json.loads((path.parent / "run.json").read_text())
+    assert manifest["command"] == "run" and manifest["catalog"] is None
+    assert record["approved"]["caption"] == "Generated caption"
+    assert record["outputs"]["caption"]["receipt"]
+    assert default_caption(caption_catalog) == "Generated caption"
+    assert list(path.parent.glob("*.backup.db"))
+    assert analyzer.requests == ["caption"]
+    output = capsys.readouterr().out
+    assert "1 applied" in output and "0 awaiting review" in output
+
+
+def test_run_rejects_mixing_paths_with_album_selection(caption_catalog, cli_state, monkeypatch):
+    analyzer = FakeAnalyzer(monkeypatch)
+    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
+    assert cli.main([
+        "run", "--config", str(cli_state[1]), "--database", str(caption_catalog.database_path),
+        "--album-id", "4", str(source),
+    ]) == 1
+    assert not analyzer.starts
+    assert not (cli_state[0] / "runs").exists()
+
+
 def test_direct_analysis_on_generates_and_apply_preserves_existing_caption(
     caption_catalog, cli_state, monkeypatch,
 ):
     source = caption_catalog.config.album_root_paths[1] / "Trips" / "morning.jpg"
     FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -223,7 +257,7 @@ def test_direct_replace_does_not_overwrite_unknown_caption(caption_catalog, cli_
         connection.execute("UPDATE ImageComments SET comment='Manual' WHERE imageid=16")
     FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -251,7 +285,7 @@ def test_direct_run_cannot_be_rebound_to_another_catalog(
     source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
     FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -274,7 +308,7 @@ def test_direct_run_binds_only_after_an_eligible_target_is_found(
     source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
     FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -300,7 +334,7 @@ def test_direct_replay_after_write_before_receipt(caption_catalog, cli_state, mo
     source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
     FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -332,7 +366,7 @@ def test_direct_apply_rejects_unidentifiable_sources_without_writes(
     source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
     FakeAnalyzer(monkeypatch)
     assert cli.main([
-        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "off",
+        "analyze", "--config", str(cli_state[1]), "--enable-florence", "--tags", "false",
         str(source),
     ]) == 0
     path, = (cli_state[0] / "runs").glob("*/image-*.json")
@@ -375,7 +409,7 @@ def test_disabled_and_off_outputs_require_no_runtime_or_run(
 ):
     analyzer = FakeAnalyzer(monkeypatch)
     assert cli.main(["run", *run_args(caption_catalog, cli_state)]) == 0
-    both_off = ["--enable-florence", "--caption", "off", "--tags", "off"]
+    both_off = ["--enable-florence", "--caption", "false", "--tags", "false"]
     assert cli.main(["analyze", *generation_args(caption_catalog, cli_state, *both_off)]) == 0
     assert not analyzer.starts
     assert not (cli_state[0] / "runs").exists()
@@ -406,7 +440,7 @@ def test_apply_uses_saved_policy_without_settings_or_runtime(
     analyzer = FakeAnalyzer(monkeypatch)
     with closing(sqlite3.connect(caption_catalog.database_path)) as connection, connection:
         connection.execute("UPDATE ImageComments SET comment='Old' WHERE imageid=16")
-    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = generation_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
     assert cli.main(["analyze", *args]) == 0
     path = result_file(cli_state)
     record = load_record(path)
@@ -456,7 +490,7 @@ def test_source_edit_during_inference_rejects_generated_output(
         Path(request.source_path).write_bytes(b"changed")
 
     FakeAnalyzer(monkeypatch, on_request=change_source)
-    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
     assert cli.main(["run", *args]) == 1
     path = result_file(cli_state)
     record = load_record(path)
@@ -553,7 +587,7 @@ def test_replay_after_catalog_commit_before_receipt_does_not_write_again(
     caption_catalog, cli_state, monkeypatch, retry_with,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
     save = workflow.save_json
 
     def fail_receipt(path, data):
@@ -650,7 +684,7 @@ def test_failed_backup_is_reported_and_leaves_catalog_unwritten(
         raise OSError("backup disk full")
 
     before = file_hash(caption_catalog.database_path)
-    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
     with monkeypatch.context() as patch:
         patch.setattr(application, "backup_catalog", fail_backup)
         assert cli.main(["run", *args]) == 1
@@ -671,7 +705,7 @@ def test_failed_backup_is_reported_and_leaves_catalog_unwritten(
 def test_failed_json_write_is_reported_and_blocks_the_catalog_write(
     caption_catalog, cli_state, monkeypatch, capsys,
 ):
-    _, args, path = analyzed_record(caption_catalog, cli_state, monkeypatch, "--tags", "off")
+    _, args, path = analyzed_record(caption_catalog, cli_state, monkeypatch, "--tags", "false")
     record = load_record(path)
     record["approved"]["caption"] = "Reviewed caption"
     workflow.save_json(path, record)
@@ -733,7 +767,7 @@ def test_stop_after_preparation_replays_without_inference_or_overwriting_newer_m
     caption_catalog, cli_state, monkeypatch, retry_with, capsys,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
     with monkeypatch.context() as patch:
         def interrupted(self, *arguments, **options):
             raise KeyboardInterrupt
@@ -763,7 +797,7 @@ def test_stop_after_preparation_replay_applies_once_without_repeating_inference(
     caption_catalog, cli_state, monkeypatch, retry_with,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
-    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "off")
+    args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
     with monkeypatch.context() as patch:
         def interrupted(self, *arguments, **options):
             raise KeyboardInterrupt
