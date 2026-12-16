@@ -4,8 +4,10 @@ from typing import Optional, Sequence
 
 from fovea.catalog.errors import CatalogError
 from fovea.config import database_path, load_settings, parse_args
-from fovea.run_store import STATE_DIRECTORY, RunStore, catalog_lock
-from fovea.workflow import Counts, apply_run, generate_run, require_catalog
+from fovea.run_store import STATE_DIRECTORY, RunStore, catalog_lock, run_lock
+from fovea.workflow import (
+    Counts, analyze_paths, apply_run, require_catalog, run_paths,
+)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -17,26 +19,40 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             stage = "application"
             store = RunStore(STATE_DIRECTORY)
             directory = store.directory(args.run_id)
-            manifest = store.manifest(directory)
-            target = manifest["catalog"]
-            path = database_path(target["path"])
-            if args.database is not None:
-                require_catalog(database_path(args.database), target)
-            require_catalog(path, target)
-            with catalog_lock(STATE_DIRECTORY, target):
-                require_catalog(path, target)
-                print(f"Run {directory.name}: {directory}")
-                apply_run(store, directory, manifest, counts)
+            with run_lock(STATE_DIRECTORY, directory.name):
+                manifest = store.manifest(directory)
+                target = manifest["catalog"]
+                if target is None:
+                    saved_target = manifest.get("application_catalog")
+                    if args.database is None and saved_target is None:
+                        raise ValueError("Direct-input runs require --database when applying.")
+                    path = database_path(
+                        args.database if args.database is not None else saved_target["path"]
+                    )
+                    target = require_catalog(path, saved_target)
+                else:
+                    path = database_path(target["path"])
+                    if args.database is not None:
+                        require_catalog(database_path(args.database), target)
+                    require_catalog(path, target)
+                with catalog_lock(STATE_DIRECTORY, target):
+                    require_catalog(path, target)
+                    print(f"Run {directory.name}: {directory}")
+                    apply_run(store, directory, manifest, counts, target=target)
         else:
             settings = load_settings(args)
+            stage = args.command
             if not settings.enabled:
                 print("Florence generation is disabled; no analysis or application was performed.")
                 return 0
-            stage = args.command
-            target = require_catalog(settings.database)
-            with catalog_lock(STATE_DIRECTORY, target):
-                require_catalog(settings.database, target)
-                generate_run(settings, STATE_DIRECTORY, target, counts, automatic=stage == "run")
+            if stage == "analyze":
+                analyze_paths(settings, STATE_DIRECTORY, args.paths, counts)
+            else:
+                assert settings.database is not None
+                target = require_catalog(settings.database)
+                with catalog_lock(STATE_DIRECTORY, target):
+                    require_catalog(settings.database, target)
+                    run_paths(settings, STATE_DIRECTORY, target, args.paths, counts)
     except CatalogError as error:
         print(f"{stage}: {error.message} {error.action}", file=sys.stderr)
         counts.failures += 1

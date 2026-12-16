@@ -166,7 +166,7 @@ class Florence2Runtime:
         except ImportError as error:
             raise RuntimeError(
                 "Florence-2 runtime dependencies are not installed. "
-                "Run uv sync --locked --extra florence."
+                "Run uv sync --extra florence."
             ) from error
 
         self._torch = torch

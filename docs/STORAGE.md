@@ -2,6 +2,8 @@
 
 This is the storage contract for the
 [CLI workflow](../openspec/changes/add-cli-analysis-workflow/design.md).
+The [direct-input workflow](../openspec/changes/add-direct-input-analysis/design.md)
+uses v2 records.
 Generated suggestions and review decisions live in local JSON files. digiKam
 contains applied metadata. No additional database is required.
 
@@ -19,11 +21,17 @@ pre-CLI run records stay untouched, but do not authorize or resume new writes.
 
 ## Per-photo records
 
-Each run has a versioned `run.json` and per-photo `image-ID.json` records. The
-run captures effective settings, command mode, and catalog identity. Each photo
-record contains its filename/path/album, native target identity, source hash,
-model/revision, original generated suggestions, approved values, relevant
-catalog preconditions, and independent output status/errors.
+Catalog-aware `run` has a versioned `run.json` and per-photo `image-ID.json`
+records. They capture catalog identity, native target identity, source hash,
+model/revision, original suggestions, approvals, catalog preconditions, and
+independent output status/errors.
+
+Direct-input analysis uses reviewable v2 records with an absolute canonical
+source path and SHA-256, model provenance, suggestions, approvals, and output
+status. Generation records no catalog identity, native IDs, or catalog metadata,
+and does not read a database. At apply, the explicitly supplied catalog is
+matched by exact canonical source path; identity, metadata preconditions, and
+recovery state are established then. These records contain private paths.
 
 ```json
 {
@@ -43,9 +51,12 @@ values, not the original suggestions or recovery metadata. Null means not
 approved; `[]` approves tagging with no labels; an approved caption must be
 nonempty.
 
-Analyze leaves approvals empty. Run automatically approves only newly
-generated outputs, never older records awaiting review. Apply uses the
-selected run's saved target and policies rather than later YAML changes.
+`analyze` requires input paths and leaves approvals empty. Run automatically
+approves only newly generated outputs, never older records awaiting review. Apply uses the
+selected run's saved policies rather than later YAML changes. Catalog-scope
+runs use their saved target; direct-input runs bind to the explicit apply
+database, and retries must respect that binding. `on`/`off` controls generation;
+direct-input results use conservative missing-only application semantics.
 
 Save each successful output before attempting a catalog write or starting
 another output that could fail. A caption can be applied while tagging remains
@@ -64,9 +75,9 @@ alone adds no marker. Markers live outside the semantic `florence/` namespace so
 replacing object tags cannot remove caption application history.
 
 Markers mean "applied previously," not "current for this source and model."
-Local JSON retains precise provenance. Deliberate reanalysis uses `replace`;
-this version does not promise automatic freshness detection for already
-completed catalog entries.
+Local JSON retains precise provenance. The catalog-aware `run` checks existing
+metadata before generation; direct-input `analyze` generates enabled outputs
+without that check.
 
 ## Application and retry
 
@@ -74,9 +85,17 @@ Close digiKam before applying. Create a unique consistent SQLite backup before
 each application session's first actual write; do not overwrite earlier backups.
 Do not hold a write transaction during inference.
 
-Before applying, verify the saved catalog/photo identity and source fingerprint.
-Compare relevant metadata inside the transaction. A new manual caption or
-changed replacement target is a conflict; unrelated metadata remains untouched.
+Before applying, verify catalog/photo identity and source fingerprint. For a
+direct-input run, first find exactly one catalog source with the saved canonical
+path and establish its identity and metadata preconditions at apply time.
+Missing, ambiguous, changed, or subsequently retargeted sources are not written.
+Under `missing`, existing eligible metadata can cause an output to be skipped;
+changes after application preconditions are captured are conflicts, not permission
+to overwrite. Compare relevant metadata inside the transaction. Unrelated
+metadata remains untouched.
+
+Direct-input application uses missing-only semantics: nonempty captions and
+already-applied tags are preserved.
 
 The filesystem and catalog are separate commits. Persist the intended write
 and its before/after state before writing the catalog. On replay:
@@ -108,5 +127,4 @@ The old proposed catalog `ImageProperties` envelopes and vector-index layout
 are not prerequisites of this workflow. Embedding storage, identity
 reconciliation, and index rebuilds belong to later changes.
 
-See [Validation](VALIDATION.md) before treating the recovery behavior
-as verified.
+See the [validation plan](VALIDATION.md) for recovery checks.

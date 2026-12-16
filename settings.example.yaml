@@ -1,12 +1,11 @@
 catalog:
+  # Required by `run` for safe catalog application.
   database: /absolute/path/to/digikam4.db
-  # Omit album_ids for the whole catalog.
-  # album_ids: [12, 38]
 
 florence:
   enabled: false
   model: microsoft/Florence-2-base-ft
 
 outputs:
-  caption: missing  # "off" | missing | replace
-  tags: missing     # "off" | missing | replace
+  caption: true
+  tags: true

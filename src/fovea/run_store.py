@@ -14,6 +14,7 @@ from fovea.config import PROJECT_DIRECTORY, Policy
 STATE_DIRECTORY = PROJECT_DIRECTORY / ".fovea"
 RUN_SCHEMA = "fovea-photo-run-v1"
 RESULT_SCHEMA = "fovea-photo-result-v1"
+DIRECT_RESULT_SCHEMA = "fovea-photo-result-v2"
 OUTPUT_CONTRACT = "florence-photo-v1"
 OUTPUTS = ("caption", "tags")
 Value = Union[str, List[str]]
@@ -92,6 +93,18 @@ def catalog_lock(state: Path, target: dict) -> Iterator[None]:
         yield
 
 
+@contextmanager
+def run_lock(state: Path, run_id: str) -> Iterator[None]:
+    directory = state / "locks"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (directory / f"run-{run_id}.lock").open("a", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("Another Fovea invocation is applying this run.") from error
+        yield
+
+
 class RunStore:
     def __init__(self, state: Path) -> None:
         self.runs = state / "runs"
@@ -122,13 +135,19 @@ class RunStore:
         target = manifest.get("catalog")
         model = manifest.get("model")
         if (
-            manifest.get("schema") != RUN_SCHEMA or not isinstance(target, dict)
-            or not isinstance(target.get("path"), str) or not Path(target["path"]).is_absolute()
-            or any(type(target.get(key)) is not int for key in ("device", "inode"))
+            manifest.get("schema") != RUN_SCHEMA
+            or not (
+                _valid_catalog(target)
+                or (target is None and "catalog" in manifest
+                    and manifest.get("command") in ("analyze", "run"))
+            )
             or not isinstance(model, dict)
             or any(not isinstance(model.get(key), str) or not model[key]
                    for key in ("provider", "id", "revision"))
             or not isinstance(manifest.get("started_at", ""), str)
+            or ("application_catalog" in manifest and (
+                target is not None or not _valid_catalog(manifest["application_catalog"])
+            ))
         ):
             raise ValueError(f"Invalid or unsupported run manifest: {path}")
         return manifest
@@ -159,7 +178,8 @@ class RunStore:
             if not (directory / "run.json").exists():
                 continue  # Earlier web jobs have job.json, not run.json.
             manifest = self.manifest(directory)
-            if manifest["catalog"] != target or manifest["model"] != model:
+            if (manifest["catalog"] is None or manifest["catalog"] != target
+                    or manifest["model"] != model):
                 continue
             matching.append((manifest.get("started_at", ""), directory))
         for _, directory in sorted(matching):
@@ -186,6 +206,21 @@ def new_record(photo: dict, policies: Dict[str, str]) -> dict:
         "approved": {name: None for name in policies},
         "outputs": {name: {"policy": policy} for name, policy in policies.items()},
     }
+
+
+def new_direct_record(photo: dict, policies: Dict[str, str]) -> dict:
+    """Create a catalog-independent record; use an opaque UUID filename."""
+    record = new_record(photo, policies)
+    record["schema"] = DIRECT_RESULT_SCHEMA
+    return record
+
+
+def _valid_catalog(target: object) -> bool:
+    return (
+        isinstance(target, dict)
+        and isinstance(target.get("path"), str) and Path(target["path"]).is_absolute()
+        and all(type(target.get(key)) is int for key in ("device", "inode"))
+    )
 
 
 def load_record(path: Path) -> dict:
@@ -215,19 +250,39 @@ def _valid_snapshot(name: str, policy: Policy, state: object) -> bool:
 
 
 def _validate_record(result: dict, file_name: str) -> None:
-    if result["schema"] != RESULT_SCHEMA or result["contract"] != OUTPUT_CONTRACT:
+    schema = result["schema"]
+    if schema not in (RESULT_SCHEMA, DIRECT_RESULT_SCHEMA) or result["contract"] != OUTPUT_CONTRACT:
         raise ValueError("unsupported result schema or output contract")
     photo = result["photo"]
-    for field in ("id", "album_id", "collection_id"):
-        if type(photo[field]) is not int or not 0 < photo[field] < 2**63:
-            raise ValueError(f"invalid photo {field}")
-    if file_name != f"image-{photo['id']}.json":
-        raise ValueError("filename does not match photo ID")
-    for field in ("file_name", "album_path"):
-        if not isinstance(photo[field], str) or not photo[field]:
-            raise ValueError(f"invalid photo {field}")
-    if photo["catalog_hash"] is not None and not isinstance(photo["catalog_hash"], str):
-        raise ValueError("invalid photo catalog_hash")
+    if schema == DIRECT_RESULT_SCHEMA:
+        if (
+            not isinstance(photo, dict)
+            or set(photo) not in ({"source_path"}, {"source_path", "source_fingerprint"})
+            or not isinstance(photo["source_path"], str)
+            or not Path(photo["source_path"]).is_absolute()
+            or os.path.normpath(photo["source_path"]) != photo["source_path"]
+            or ("source_fingerprint" in photo and (
+                not isinstance(photo["source_fingerprint"], str)
+                or not re.fullmatch(r"sha256:[a-f0-9]{64}", photo["source_fingerprint"])
+            ))
+            or not re.fullmatch(r"image-[a-f0-9]{32}\.json", file_name)
+        ):
+            raise ValueError("invalid direct-input photo or filename")
+        binding = result.get("application")
+        if binding is not None:
+            if (
+                "source_fingerprint" not in photo
+                or not isinstance(binding, dict) or set(binding) != {"catalog", "photo"}
+                or not _valid_catalog(binding["catalog"])
+                or not isinstance(binding["photo"], dict)
+                or any(binding["photo"].get(key) != value for key, value in photo.items())
+            ):
+                raise ValueError("invalid direct-input application binding")
+            _validate_photo_identity(binding["photo"])
+    else:
+        _validate_photo_identity(photo)
+        if file_name != f"image-{photo['id']}.json":
+            raise ValueError("filename does not match photo ID")
     generated, approved, outputs = (result[key] for key in ("generated", "approved", "outputs"))
     if not all(isinstance(mapping, dict) for mapping in (generated, approved, outputs)):
         raise ValueError("output fields must be objects")
@@ -240,8 +295,23 @@ def _validate_record(result: dict, file_name: str) -> None:
         for value in (generated[key], approved[key]):
             if value is not None and not valid_value(key, value):
                 raise ValueError(f"invalid {key} value")
-        if generated[key] is not None:
-            if not _valid_snapshot(key, policy, state.get("before")) or not re.fullmatch(
+        before = state.get("before")
+        if schema == DIRECT_RESULT_SCHEMA:
+            if "source_fingerprint" not in photo and (
+                generated[key] is not None or approved[key] is not None
+                or any(field in state for field in ("before", "prepared", "receipt"))
+            ):
+                raise ValueError(f"missing {key} source fingerprint")
+            if generated[key] is not None and (
+                not isinstance(state.get("generated_at"), str) or not state["generated_at"]
+            ):
+                raise ValueError(f"missing {key} generation timestamp")
+            if before is not None and (
+                result.get("application") is None or not _valid_snapshot(key, policy, before)
+            ):
+                raise ValueError(f"invalid {key} apply-time snapshot")
+        elif generated[key] is not None:
+            if not _valid_snapshot(key, policy, before) or not re.fullmatch(
                 r"sha256:[a-f0-9]{64}", photo["source_fingerprint"],
             ):
                 raise ValueError(f"missing {key} source or write preconditions")
@@ -251,8 +321,22 @@ def _validate_record(result: dict, file_name: str) -> None:
         if prepared is not None and (
             generated[key] is None or not valid_value(key, prepared["value"])
             or not _valid_snapshot(key, policy, prepared.get("after"))
+            or (schema == DIRECT_RESULT_SCHEMA and (
+                result.get("application") is None or not _valid_snapshot(key, policy, before)
+            ))
         ):
             raise ValueError(f"invalid prepared {key} application")
         if "receipt" in state and (prepared is None or not isinstance(state["receipt"], str)
                                   or not state["receipt"]):
             raise ValueError(f"invalid {key} receipt")
+
+
+def _validate_photo_identity(photo: dict) -> None:
+    for field in ("id", "album_id", "collection_id"):
+        if type(photo[field]) is not int or not 0 < photo[field] < 2**63:
+            raise ValueError(f"invalid photo {field}")
+    for field in ("file_name", "album_path"):
+        if not isinstance(photo[field], str) or not photo[field]:
+            raise ValueError(f"invalid photo {field}")
+    if photo["catalog_hash"] is not None and not isinstance(photo["catalog_hash"], str):
+        raise ValueError("invalid photo catalog_hash")

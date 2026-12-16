@@ -2,11 +2,15 @@
 
 This is the architecture for the
 [CLI change](../openspec/changes/add-cli-analysis-workflow/design.md).
-It uses one Python CLI, two domain boundaries, and durable JSON results.
+The [direct-input change](../openspec/changes/add-direct-input-analysis/design.md)
+uses the same boundaries and durable v2 JSON results without requiring catalog
+selection for direct inputs.
 
 ```mermaid
 flowchart LR
   CFG[YAML and CLI overrides] --> CLI[Run-once coordinator]
+  P[Direct files and folders] --> CLI
+  CLI --> B
   CLI --> A[Catalog adapter: selection]
   DB[(digiKam)] --> A
   A --> B[Catalog-independent analyzer]
@@ -36,18 +40,23 @@ persistent storage/write failures. It is not another service.
 
 | Command | Stages |
 |---|---|
-| `analyze` | Select, generate only pending outputs, save unapproved results. |
-| `apply` | Read one run, validate approvals/preconditions, apply, save receipts. |
-| `run` | Select, generate, save, automatically approve new outputs, apply. |
+| `analyze PATH...` | Require image paths or folders; recursively select direct inputs, generate enabled outputs, and save unapproved v2 results without reading a catalog. |
+| `apply` | Read one run, bind direct inputs to the supplied or previously saved catalog, validate approvals/preconditions, apply, save receipts. |
+| `run PATH...` | Analyze direct image inputs, automatically approve generated outputs, and apply them to the configured catalog. |
 
 The commands share functions rather than invoking independent copies of the
 pipeline. Apply requires no model dependencies. Run never auto-approves old
 records awaiting review, and automatic replay stays within its current scope
-and policies.
+and policies. Both `analyze` and `run` require image paths or folders; neither
+offers album selection.
 
-Catalog eligibility is queried in batches before resolving sources. A transient
-in-memory lookup of saved JSON records avoids repeating compatible inference.
-There is no persistent queue database or derived search index in this workflow.
+Direct-input analysis records canonical source paths and SHA-256 fingerprints;
+catalog metadata and native identity are resolved only during application.
+An automatic `run` saves its target catalog identity before applying so
+`apply --run ID` can safely resume interrupted writes without repeating
+inference.
+`true` generates a suggestion for every selected source; safe apply may skip
+existing metadata without changing what was generated.
 
 ## Runtime
 

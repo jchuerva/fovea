@@ -7,10 +7,10 @@ candidates are documented in the
 
 ## Use Florence
 
-In the [CLI workflow](../README.md), use `settings.yaml` to
-select a readable catalog, enable Florence, and choose independent caption/tag
-policies. Use `analyze` for reviewable suggestions, `apply` for approved results,
-or `run` for the complete automatic flow. Close digiKam before applying.
+In the [CLI workflow](../README.md), use `settings.yaml` to enable Florence and
+choose whether to generate captions and tags. `analyze` takes image files or
+folders and does not access the catalog; use `apply` for approved results or
+`run` for the catalog-aware automatic flow. Close digiKam before applying.
 
 Fovea prepares the locked runtime and downloads the pinned model only when
 inference is needed. Apply does not need Florence installed. Photos remain on
@@ -49,7 +49,7 @@ analyzing again with another model creates new results.
 The existing single-photo diagnostic remains available:
 
 ```bash
-uv run --locked --extra florence fovea-caption --photo /path/to/test-photo.jpg
+uv run --extra florence fovea-caption --photo /path/to/test-photo.jpg
 ```
 
 Florence uses `trust_remote_code=True`, so Fovea pins its model revision.

@@ -25,22 +25,22 @@ identity replacement. Real digiKam, real-media, and real-model checks remain **N
 
 | Gate | Acceptance evidence |
 |---|---|
-| Configuration | Defaults, YAML, and explicit CLI precedence; unchanged YAML; invalid fields/types, models, paths, and album selections fail before setup. |
-| Selection and reads | Whole-catalog and exact-album selection; non-photo/unindexed exclusions; no unnecessary source resolution or inference; unchanged catalog/original hashes for analyze. |
+| Configuration | `true`/`false` defaults, YAML booleans, and explicit CLI precedence; unchanged YAML; invalid fields/types, models, and paths fail before setup. |
+| Selection and reads | Both `analyze` and `run` require image paths or folders; recursively select supported images and deduplicate overlaps. Analysis does not read a catalog. |
 | Independent generation | Caption-only and tag-only requests, zero labels, partial failure, HEIC/RAW decoding, model reuse, and worker crash/timeout recovery. |
 | Review files | Durable writes, null versus empty approvals, original suggestions retained, malformed records reported, compatible pending reuse, and no automatic approval of older review work. |
 | Native writes | Default-caption and Florence-tag boundaries, legacy namespace handling, atomic markers, preserved unrelated metadata, and no schema changes. |
 | Conflict detection | Changed source, catalog identity, manual caption, or targeted tags block stale application; unrelated metadata changes are preserved. |
 | Crash recovery | Stop after preparation, after catalog commit, and before local receipt; replay does not overwrite newer metadata or repeat successful inference. |
-| Locks and storage failures | Single Fovea writer, bounded SQLite lock retry, failed backups/JSON writes, and persistent write failure stopping automatic generation. |
-| Command integration | Analyze never writes the catalog; apply never imports/loads the model; run uses the shared stages; progress and exit status distinguish failure stages. |
+| Locks and storage failures | Single Fovea writer, bounded SQLite lock retry, failed backups/JSON writes, and persistent write failures retaining results for retry. |
+| Command integration | Analyze never writes the catalog; apply never imports/loads the model; run combines direct-input analysis and guarded application; progress and exit status distinguish failure stages. |
 | Backup and restore | Unique consistent application-session backups pass integrity checks and restore the disposable catalog; original media remains unchanged. |
 
 Each implementation step adds its focused tests. When test execution is
 authorized, use the smallest relevant selectors first; after integration:
 
 ```bash
-uv run --locked pytest -q
+uv run --locked --group dev pytest -q
 python3 scripts/lint.py
 openspec validate add-cli-analysis-workflow --strict
 ```
@@ -57,18 +57,19 @@ catalogs are not test prerequisites.
 ## Manual CLI checklist
 
 Use a disposable catalog with JPEG, HEIC, and RAW samples. Close digiKam before
-any `run` or `apply`. Use `uv run --locked --no-dev fovea` to invoke the commands.
+any `run` or `apply`. Use `uv run fovea` to invoke the commands.
 
-1. Set one album ID and enable Florence in `settings.yaml`. Run `analyze` and
-   inspect the printed run directory. Include a child album and a video to
-   confirm they are excluded. Compare catalog and original-file hashes.
+1. Enable Florence and both outputs. Run `analyze` with an image file and a
+   folder containing nested images. Confirm the direct results are reviewable
+   and catalog-free; compare catalog and original-file hashes. Run `analyze`
+   without a path and with unsupported explicit files to verify they are rejected.
 2. Edit only `approved.tags` in one record. Run `apply --run RUN_ID` and confirm
    the edited tags land in digiKam without changing the unapproved caption or
    the generated suggestions in JSON. Also try `[]` on another photo: its
    applied marker should prevent repeated missing-tag inference.
-3. Run `run --all-albums` on the copy. Exercise `off`, `missing`, and `replace`
-   independently, including a manual or translated caption and unrelated tags.
-   Confirm an unknown album or empty YAML selection is rejected.
+3. Run `run` with direct files/folders; exercise caption/tag
+   `true` and `false` independently, including a manual or translated caption
+   and unrelated tags.
 4. Hold a SQLite write lock against the disposable catalog, apply an approved
    result, release the lock, and retry the same run without inference. Separately,
    change a targeted caption or source after analysis and confirm a conflict.
@@ -100,7 +101,7 @@ Reopening/rescanning a real digiKam catalog remains **NOT RUN**.
 - Input: isolated 640x480 JPEG with SHA-256
   `8cd28b372908bcaa704a438965f8de47238c9514d5efefa89c510b82032f9d18`.
 - Command:
-  `uv run --locked --extra florence fovea-caption --photo <isolated-photo>`
+  `uv run --extra florence fovea-caption --photo <isolated-photo>`
 - The first run observed 21,794.34 ms end-to-end provider latency and
   1,899,511,808 bytes peak worker RSS while downloading and loading the model.
 - The next run observed 4,630.05 ms end-to-end provider latency and 1,772,388,352
