@@ -17,9 +17,10 @@ catalog, including when those files are not yet indexed.
 - Bind direct-input runs using `fovea apply --run ID --database /absolute/path/to/digikam4.db`.
   Match exact canonical source paths and verify identity and fingerprints before
   applying approved outputs. Conservatively skip existing metadata at apply time.
-- Let `run` accept either image paths/folders or its existing catalog selection.
-  Path-based `run` composes direct-input analysis with automatic approval and
-  application; catalog selection remains available when no paths are supplied.
+- Require `run` to accept image paths/folders, composing direct-input analysis
+  with automatic approval and application. Do not expose album selection.
+- Persist the configured catalog identity for path-based automatic runs so
+  `apply --run ID` can safely resume a failed write without repeating inference.
 
 ## Capabilities
 
@@ -33,11 +34,10 @@ catalog, including when those files are not yet indexed.
 ### Modified Capabilities
 
 None published in `openspec/specs/`. This change refines the active
-`add-cli-analysis-workflow` specifications: catalog-only selection, eligibility,
-recorded catalog identity and metadata preconditions apply to catalog-scope
-runs, not direct-input generation. Direct-input binding is an explicit exception
-to the existing prohibition on retargeting a saved catalog-scope run. Existing
-write, approval, backup, and recovery protections remain in force.
+`add-cli-analysis-workflow` specifications: newly invoked `analyze` and `run`
+require explicit image paths or folders. Existing catalog-scope manifests and
+apply compatibility remain supported, but no public run option selects albums.
+Existing write, approval, backup, and recovery protections remain in force.
 
 ## Impact
 

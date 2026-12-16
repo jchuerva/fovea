@@ -2,9 +2,10 @@
 
 ## Context
 
-The existing CLI uses catalog selection and captures target metadata before
-generation. This change adds a separate direct-input route without changing the
-catalog-scope route or weakening application safeguards.
+Earlier CLI workflows used catalog selection and captured target metadata
+before generation. New `analyze` and `run` invocations use direct inputs without
+weakening application safeguards; existing saved catalog-scope runs remain
+supported for compatibility.
 
 ## Goals / Non-Goals
 
@@ -12,8 +13,8 @@ catalog-scope route or weakening application safeguards.
   without reading a database.
 - Defer catalog binding, identity verification, and metadata eligibility to
   explicit application.
-- Retain compatibility, native writes, approvals, backups, transactions, and
-  crash recovery.
+- Retain saved-run compatibility, native writes, approvals, backups,
+  transactions, and crash recovery.
 - Do not infer identity from a filename or hash alone, add a database or modify
   originals.
 
@@ -21,17 +22,14 @@ catalog-scope route or weakening application safeguards.
 
 ### Separate command paths
 
-`analyze` requires one or more positional paths; it has no catalog-selection
-mode. `run` accepts either paths or the existing catalog selection, never
-both. Path-based `run` uses the direct-input pipeline, then approves generated
-results and applies them to its required catalog. Resolve readable
+`analyze` and `run` both require one or more positional paths; neither has a
+catalog-selection mode. `run` uses the direct-input pipeline, then approves
+generated results and applies them to its required catalog. Resolve readable
 regular photo files to absolute canonical paths, traverse folders recursively,
 and deduplicate overlapping inputs by canonical path. Report inaccessible or
 unsupported inputs rather than inventing sources. Preserve independent output
-failures and existing model settings. Catalog database and album-selection
-options belong only to `run`; `analyze` has no catalog-selection mode. In
-catalog-mode `run`, `--all-albums` explicitly overrides any YAML
-`catalog.album_ids` selection and selects the entire catalog.
+failures and existing model settings. The catalog database belongs to `run` for
+safe application; `analyze` never accesses it.
 
 Direct input cannot check catalog metadata or markers. Boolean `false`
 suppresses an output; `true` generates it for each selected source, even if the
@@ -52,7 +50,10 @@ The existing record reader and catalog-aware run/apply behavior remain compatibl
 
 ### Bind and prepare before writing
 
-Direct-input apply requires an explicit absolute `--database` path. Resolve
+Applying a run created by `analyze` requires an explicit absolute `--database`
+path. Path-based automatic `run` saves its configured catalog identity before
+application so retries can reuse that binding without another database
+argument; any explicit override must match. Resolve
 eligible native catalog entries through the catalog adapter and match the saved
 canonical source path exactly. A missing or ambiguous match is not a target.
 Verify the actual source SHA-256 and establish the native catalog/photo/album

@@ -2,8 +2,11 @@
 
 ## ADDED Requirements
 
-### Requirement: Bind direct-input runs to an explicit catalog
-Fovea MUST require `apply --run ID --database /absolute/path/to/digikam4.db` for a direct-input run. It MUST match each saved absolute canonical source path to exactly one eligible catalog photo using resolved catalog sources, and verify native catalog/photo/album identity and the source SHA-256 before mutation. It MUST NOT guess by filename, hash, or numeric ID alone.
+### Requirement: Bind direct-input runs to a catalog
+Applying an `analyze` run MUST require an explicit absolute database path.
+Fovea MUST resolve each saved canonical source path to exactly one eligible
+catalog photo and verify native identity and SHA-256 before writing. It MUST NOT
+infer targets from filename, hash, or numeric ID alone.
 
 #### Scenario: Exact canonical match
 - **WHEN** an approved direct-input result has exactly one canonical path match in the supplied catalog and its source fingerprint matches
@@ -18,8 +21,21 @@ Fovea MUST require `apply --run ID --database /absolute/path/to/digikam4.db` for
 - **THEN** Fovea reports a conflict and does not apply the stale result
 
 #### Scenario: Database option is missing or relative
-- **WHEN** apply selects a direct-input run without an explicit absolute database path
+- **WHEN** apply selects an `analyze` run without an explicit absolute database path
 - **THEN** Fovea reports an error without applying its outputs
+
+### Requirement: Persist the automatic run catalog binding
+A path-based automatic `run` MUST persist its configured catalog identity
+before application so it can be safely retried without repeating inference.
+Any explicit database override MUST match the saved identity.
+
+#### Scenario: Resume an automatic run
+- **WHEN** apply resumes an automatic path-based `run` without a database override
+- **THEN** it uses the saved catalog identity and verifies it before application
+
+#### Scenario: Automatic run has no saved binding
+- **WHEN** apply selects a path-based `run` that has no saved catalog binding
+- **THEN** Fovea requires an explicit absolute database path before application
 
 ### Requirement: Preserve binding and application preconditions
 Fovea MUST durably record the chosen catalog and native target binding and relevant prepared before/after state before the first catalog mutation. Retries MUST verify the same catalog, target and source fingerprint and MUST NOT silently rebind. Fovea MUST compare relevant metadata in the write transaction and preserve conflicting newer changes. Recovery MUST distinguish the prepared after-state from unchanged preconditions or conflicts, not rely on a marker alone.

@@ -14,7 +14,7 @@ The [README](../README.md) describes the configuration and commands.
   application state without a second database.
 - Original media is read-only. The native catalog schema is never extended.
 - Captions and Florence tags have independent boolean generation switches.
-- `analyze` accepts image paths and folders; `run` accepts paths or catalog selection.
+- `analyze` accepts image paths and folders; `run` accepts paths and applies results.
 - The three run-once operations are analyze, apply, and the complete automatic run.
 
 No web UI, REST service, continuous watcher, video processing, embeddings, or

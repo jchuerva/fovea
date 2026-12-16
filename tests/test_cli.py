@@ -35,7 +35,7 @@ def generation_args(fixture, cli_state, *options):
 def run_args(fixture, cli_state, *options):
     return [
         "--config", str(cli_state[1]), "--database", str(fixture.database_path),
-        "--album-id", "4", *options,
+        *options, str(fixture.config.album_root_paths[1] / "Other"),
     ]
 
 
@@ -216,15 +216,13 @@ def test_run_with_image_paths_analyzes_and_applies_to_catalog(
     assert "1 applied" in output and "0 awaiting review" in output
 
 
-def test_run_rejects_mixing_paths_with_album_selection(caption_catalog, cli_state, monkeypatch):
-    analyzer = FakeAnalyzer(monkeypatch)
-    source = caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"
-    assert cli.main([
-        "run", "--config", str(cli_state[1]), "--database", str(caption_catalog.database_path),
-        "--album-id", "4", str(source),
-    ]) == 1
-    assert not analyzer.starts
-    assert not (cli_state[0] / "runs").exists()
+def test_run_rejects_album_selection(caption_catalog, cli_state):
+    with pytest.raises(SystemExit):
+        cli.main([
+            "run", "--config", str(cli_state[1]), "--database",
+            str(caption_catalog.database_path), "--album-id", "4",
+            str(caption_catalog.config.album_root_paths[1] / "Other" / "other.jpg"),
+        ])
 
 
 def test_direct_analysis_on_generates_and_apply_preserves_existing_caption(
@@ -550,11 +548,11 @@ def test_automatic_run_applies_both_outputs_and_missing_mode_skips_completed_pho
             "SELECT comment FROM ImageComments WHERE imageid=16 AND type=1"
         ).fetchone()[0] == ""
     assert cli.main(["run", *args]) == 0
-    assert analyzer.requests == ["caption", "tags"] and analyzer.starts == 1
-    assert list((cli_state[0] / "runs").iterdir()) == [path.parent]
+    assert analyzer.requests == ["caption", "tags"] * 2 and analyzer.starts == 2
+    assert len(list((cli_state[0] / "runs").iterdir())) == 2
 
 
-def test_persistent_write_failure_stops_generation_and_approved_result_can_retry(
+def test_persistent_write_failure_keeps_results_and_can_retry(
     caption_catalog, cli_state, monkeypatch, capsys,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
@@ -570,28 +568,28 @@ def test_persistent_write_failure_stops_generation_and_approved_result_can_retry
     record = load_record(path)
     assert record["outputs"]["caption"]["error"]["stage"] == "application"
     assert record["approved"]["caption"] == "Generated caption"
-    assert record["generated"]["tags"] is None
-    assert analyzer.requests == ["caption"]
+    assert record["generated"]["tags"] == ["car"]
+    assert record["outputs"]["tags"]["receipt"]
+    assert analyzer.requests == ["caption", "tags"]
     assert "1 pending application" in capsys.readouterr().out
     with closing(sqlite3.connect(db)) as connection, connection:
         connection.execute("DROP TRIGGER fail_caption")
 
     assert cli.main(["apply", "--run", path.parent.name]) == 0
     assert default_caption(caption_catalog) == "Generated caption"
-    assert analyzer.requests == ["caption"] and analyzer.starts == 1
+    assert analyzer.requests == ["caption", "tags"] and analyzer.starts == 1
     assert "error" not in load_record(path)["outputs"]["caption"]
 
 
-@pytest.mark.parametrize("retry_with", ["apply", "run"])
 def test_replay_after_catalog_commit_before_receipt_does_not_write_again(
-    caption_catalog, cli_state, monkeypatch, retry_with,
+    caption_catalog, cli_state, monkeypatch,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
     args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
     save = workflow.save_json
 
     def fail_receipt(path, data):
-        if data["outputs"]["caption"].get("receipt"):
+        if "outputs" in data and data["outputs"]["caption"].get("receipt"):
             raise OSError("interrupted before receipt")
         save(path, data)
 
@@ -604,8 +602,7 @@ def test_replay_after_catalog_commit_before_receipt_does_not_write_again(
     assert default_caption(caption_catalog) == "Generated caption"
     committed = file_hash(caption_catalog.database_path)
 
-    retry = ["apply", "--run", path.parent.name] if retry_with == "apply" else ["run", *args]
-    assert cli.main(retry) == 0
+    assert cli.main(["apply", "--run", path.parent.name]) == 0
     assert load_record(path)["outputs"]["caption"]["receipt"]
     assert file_hash(caption_catalog.database_path) == committed
     assert len(list((cli_state[0] / "runs").glob("*/*.backup.db"))) == 1
@@ -762,9 +759,8 @@ def test_malformed_review_record_is_reported_and_not_applied(
     assert not list(path.parent.glob("*.backup.db"))
 
 
-@pytest.mark.parametrize("retry_with", ["apply", "run"])
 def test_stop_after_preparation_replays_without_inference_or_overwriting_newer_metadata(
-    caption_catalog, cli_state, monkeypatch, retry_with, capsys,
+    caption_catalog, cli_state, monkeypatch, capsys,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
     args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
@@ -772,7 +768,7 @@ def test_stop_after_preparation_replays_without_inference_or_overwriting_newer_m
         def interrupted(self, *arguments, **options):
             raise KeyboardInterrupt
 
-        patch.setattr(workflow.CatalogApplication, "apply", interrupted)
+        patch.setattr(workflow.CatalogApplication, "apply_direct", interrupted)
         assert cli.main(["run", *args]) == 130
     path = result_file(cli_state)
     state = load_record(path)["outputs"]["caption"]
@@ -782,9 +778,8 @@ def test_stop_after_preparation_replays_without_inference_or_overwriting_newer_m
     with closing(sqlite3.connect(caption_catalog.database_path)) as connection, connection:
         connection.execute("UPDATE ImageComments SET comment='Newer manual' WHERE imageid=16")
     newer = file_hash(caption_catalog.database_path)
-    retry = ["apply", "--run", path.parent.name] if retry_with == "apply" else ["run", *args]
     capsys.readouterr()
-    assert cli.main(retry) == 1
+    assert cli.main(["apply", "--run", path.parent.name]) == 1
     assert "caption changed" in capsys.readouterr().out
     assert default_caption(caption_catalog) == "Newer manual"
     assert file_hash(caption_catalog.database_path) == newer
@@ -792,9 +787,8 @@ def test_stop_after_preparation_replays_without_inference_or_overwriting_newer_m
     assert analyzer.requests == ["caption"] and analyzer.starts == 1
 
 
-@pytest.mark.parametrize("retry_with", ["apply", "run"])
 def test_stop_after_preparation_replay_applies_once_without_repeating_inference(
-    caption_catalog, cli_state, monkeypatch, retry_with,
+    caption_catalog, cli_state, monkeypatch,
 ):
     analyzer = FakeAnalyzer(monkeypatch)
     args = run_args(caption_catalog, cli_state, "--enable-florence", "--tags", "false")
@@ -802,11 +796,10 @@ def test_stop_after_preparation_replay_applies_once_without_repeating_inference(
         def interrupted(self, *arguments, **options):
             raise KeyboardInterrupt
 
-        patch.setattr(workflow.CatalogApplication, "apply", interrupted)
+        patch.setattr(workflow.CatalogApplication, "apply_direct", interrupted)
         assert cli.main(["run", *args]) == 130
     path = result_file(cli_state)
-    retry = ["apply", "--run", path.parent.name] if retry_with == "apply" else ["run", *args]
-    assert cli.main(retry) == 0
+    assert cli.main(["apply", "--run", path.parent.name]) == 0
     assert default_caption(caption_catalog) == "Generated caption"
     assert load_record(path)["outputs"]["caption"]["receipt"]
     assert analyzer.requests == ["caption"] and analyzer.starts == 1

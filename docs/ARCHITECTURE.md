@@ -41,21 +41,20 @@ persistent storage/write failures. It is not another service.
 | Command | Stages |
 |---|---|
 | `analyze PATH...` | Require image paths or folders; recursively select direct inputs, generate enabled outputs, and save unapproved v2 results without reading a catalog. |
-| `apply` | Read one run, bind direct inputs to an explicitly supplied catalog, validate approvals/preconditions, apply, save receipts. |
+| `apply` | Read one run, bind direct inputs to the supplied or previously saved catalog, validate approvals/preconditions, apply, save receipts. |
 | `run PATH...` | Analyze direct image inputs, automatically approve generated outputs, and apply them to the configured catalog. |
-| `run` without paths | Select catalog photos, generate missing work, automatically approve new outputs, and apply. |
 
 The commands share functions rather than invoking independent copies of the
 pipeline. Apply requires no model dependencies. Run never auto-approves old
 records awaiting review, and automatic replay stays within its current scope
-and policies.
+and policies. Both `analyze` and `run` require image paths or folders; neither
+offers album selection.
 
-For `run`, eligibility is queried in batches before resolving sources. A transient
-in-memory lookup of saved JSON records avoids repeating compatible inference.
-There is no persistent queue database or derived search index in this workflow.
-Direct-input analysis instead records canonical source paths and SHA-256
-fingerprints; for path-based `run`, catalog metadata and native identity are
-resolved only during application.
+Direct-input analysis records canonical source paths and SHA-256 fingerprints;
+catalog metadata and native identity are resolved only during application.
+An automatic `run` saves its target catalog identity before applying so
+`apply --run ID` can safely resume interrupted writes without repeating
+inference.
 `true` generates a suggestion for every selected source; safe apply may skip
 existing metadata without changing what was generated.
 

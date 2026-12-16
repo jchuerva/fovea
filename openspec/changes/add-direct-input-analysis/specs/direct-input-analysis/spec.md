@@ -22,27 +22,21 @@ Fovea MUST require `analyze [options] PATH [PATH ...]` with one or more image fi
 - **WHEN** an operator invokes analyze without paths or passes database/album-selection options
 - **THEN** argument parsing fails before any catalog access
 
-### Requirement: Support direct inputs and catalog selection in run
-Fovea MUST let `run` accept either one or more image files/folders or catalog
-selection options. With direct paths, it MUST generate catalog-free results,
+### Requirement: Require direct inputs for run
+Fovea MUST require one or more image files/folders for `run`; it MUST NOT expose
+album-selection options or run catalog-wide analysis. It MUST generate catalog-free results,
 automatically approve successful outputs, and apply them to the configured
 catalog using the direct-input binding, fingerprint, conflict, backup, and
-recovery safeguards. Direct paths MUST NOT be combined with album-selection
-options. Without direct paths, `run` MUST retain catalog-aware automatic
-selection and application.
+recovery safeguards.
 
 #### Scenario: Direct-input automatic run
 - **WHEN** an operator invokes `run` with image paths or folders and a catalog
 - **THEN** Fovea analyzes those sources and automatically applies successful
   generated outputs to exact matching catalog items
 
-#### Scenario: Catalog run
-- **WHEN** an operator invokes `run` without paths and with a catalog/album selection
-- **THEN** Fovea uses catalog selection and eligibility checks before inference
-
-#### Scenario: All albums override configured selection
-- **WHEN** an operator invokes catalog-mode `run --all-albums`
-- **THEN** Fovea selects every catalog album, overriding YAML `catalog.album_ids`
+#### Scenario: Run requires direct inputs
+- **WHEN** an operator invokes `run` without paths or with album-selection options
+- **THEN** argument parsing fails before opening the catalog
 
 ### Requirement: Save catalog-free reviewable v2 results
 Fovea MUST persist successful direct-input outputs in reviewable v2 records containing an absolute canonical source path, SHA-256 fingerprint, model provenance, requested outputs, saved policies, original suggestions, independent approvals, and per-output status or errors. At generation time the run and its records MUST NOT contain catalog identity, native IDs, album data, catalog metadata, or catalog preconditions. Successful outputs MUST be durably saved and remain unapproved until reviewed.

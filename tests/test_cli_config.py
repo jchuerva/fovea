@@ -11,9 +11,9 @@ def test_analyze_requires_images_and_never_uses_catalog_settings(tmp_path):
         parse_args(["analyze"])
     args = parse_args(["analyze", "/photos/image.jpg"])
     config = tmp_path / "settings.yaml"
-    config.write_text("catalog: {database: relative.db, album_ids: []}\n")
+    config.write_text("catalog: {database: relative.db}\n")
     settings = load_settings(args, default_config=config)
-    assert settings.database is None and settings.album_ids is None
+    assert settings.database is None
     assert settings.caption is settings.tags is Policy.MISSING
     with pytest.raises(SystemExit):
         parse_args(["analyze", "--database", "/photos/digikam4.db", "/photos/image.jpg"])
@@ -21,41 +21,17 @@ def test_analyze_requires_images_and_never_uses_catalog_settings(tmp_path):
         parse_args(["analyze", "--album-id", "7", "/photos/image.jpg"])
 
 
-def test_run_paths_ignore_yaml_album_selection(tmp_path):
-    config = tmp_path / "settings.yaml"
-    config.write_text(
-        "catalog: {database: /photos/digikam4.db, album_ids: [7]}\n"
-    )
-    settings = load_settings(
-        parse_args(["run", "/photos/image.jpg"]),
-        default_config=config,
-    )
-    assert settings.album_ids is None
-
-
-def test_all_albums_overrides_yaml_album_selection(tmp_path):
-    config = tmp_path / "settings.yaml"
-    config.write_text(
-        "catalog: {database: /photos/digikam4.db, album_ids: [7]}\n"
-    )
-    settings = load_settings(
-        parse_args(["run", "--all-albums"]),
-        default_config=config,
-    )
-    assert settings.album_ids is None
-
-
 def test_cli_overrides_boolean_outputs_without_writing_yaml(tmp_path):
     config = tmp_path / "settings.yaml"
     yaml_text = (
-        "catalog: {database: /photos/digikam4.db, album_ids: [7, 9]}\n"
+        "catalog: {database: /photos/digikam4.db}\n"
         "florence: {enabled: true}\noutputs: {caption: false, tags: true}\n"
     )
     config.write_text(yaml_text)
-    args = parse_args(["run", "--album-id", "5", "--album-id", "3", "--tags", "false"])
+    args = parse_args(["run", "--tags", "false", "/photos/image.jpg"])
     settings = load_settings(args, default_config=config)
-    assert (settings.album_ids, settings.enabled, settings.caption, settings.tags) == (
-        (5, 3), True, Policy.OFF, Policy.OFF,
+    assert (settings.enabled, settings.caption, settings.tags) == (
+        True, Policy.OFF, Policy.OFF,
     )
     direct = load_settings(
         parse_args(["analyze", "/photos/image.jpg", "--caption", "false"]),
@@ -77,8 +53,7 @@ def test_settings_example_uses_parseable_output_switches():
 
 @pytest.mark.parametrize(("text", "match"), [
     ("catalog: {database: relative.db}", "absolute path"),
-    ("catalog: {album_ids: []}", "album_ids"),
-    ("catalog: {album_ids: [true]}", "album_ids"),
+    ("catalog: {album_ids: [7]}", "catalog must"),
     ("florence: {enabled: 'true'}", "boolean"),
     ("florence: {model: unknown/model}", "Unsupported Florence model"),
     ("catalog: {unknown: true}", "catalog must"),
@@ -90,17 +65,22 @@ def test_invalid_run_settings_rejected(tmp_path, text, match):
     config = tmp_path / "settings.yaml"
     config.write_text(text)
     with pytest.raises(ValueError, match=match):
-        load_settings(parse_args(["run", "--database", "/photos/db"]), default_config=config)
+        load_settings(
+            parse_args(["run", "--database", "/photos/db", "/photos/image.jpg"]),
+            default_config=config,
+        )
 
 
-def test_catalog_run_requires_database_and_explicit_empty_selection_is_invalid():
+def test_run_requires_paths_and_database_and_rejects_album_selection():
     with pytest.raises(SystemExit):
-        parse_args(["run", "--album-id", "1", "--all-albums"])
+        parse_args(["run"])
+    with pytest.raises(SystemExit):
+        parse_args(["run", "--all-albums", "/photos/image.jpg"])
     with pytest.raises(ValueError, match="catalog.database"):
-        load_settings(parse_args(["run"]))
+        load_settings(parse_args(["run", "/photos/image.jpg"]))
 
 
-DB = ("--database", "/d.db")
+DB = ("--database", "/d.db", "/photos/image.jpg")
 LARGE = "microsoft/Florence-2-large-ft"
 
 

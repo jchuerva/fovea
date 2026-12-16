@@ -9,10 +9,8 @@ Create `settings.yaml` in the checkout:
 
 ```yaml
 catalog:
-  # Used by the automatic catalog workflow (`run`), not `analyze`.
+  # Required by `run` for safe catalog application.
   database: /absolute/path/to/digikam4.db
-  # Omit album_ids for the whole catalog.
-  album_ids: [12, 38]
 
 florence:
   enabled: false
@@ -31,8 +29,8 @@ models are never treated as compatible.
 switches (`true` to generate, `false` to disable). Direct-input `analyze`
 generates every enabled output for every selected image; it does not inspect a
 catalog or skip suggestions based on existing metadata. `run` can take
-paths/folders for analyze-then-apply, or use catalog album selection when no
-paths are supplied.
+paths/folders to analyze and automatically apply the results to the configured
+catalog. Both `analyze` and `run` require image paths or folders.
 
 CLI `--caption true|false` and `--tags true|false` override YAML for one
 invocation and never rewrite it. Use `--config` for another settings file.
@@ -52,12 +50,6 @@ uv run --locked --no-dev fovea apply --run RUN_ID --database /absolute/path/to/d
 # Run analysis and application for explicit images.
 uv run --locked --no-dev fovea run --database /absolute/path/to/digikam4.db /absolute/path/to/photos
 
-# Or run the catalog-aware workflow for selected albums.
-uv run --locked --no-dev fovea run --album-id 12
-
-# Apply a catalog run to its saved target.
-uv run --locked --no-dev fovea apply --run RUN_ID
-
 # Generate only tags for the selected direct inputs.
 uv run --locked --no-dev fovea analyze --caption false --tags true /absolute/path/to/photos
 ```
@@ -73,10 +65,8 @@ existing nonempty caption of unknown ownership or removes existing tags.
 Folder traversal selects JPEG, PNG, TIFF, WebP, BMP, GIF, HEIC/HEIF, portable
 bitmap formats, and supported camera RAW extensions; other files are ignored.
 
-`run --all-albums` selects every catalog album and overrides YAML
-`catalog.album_ids`; use it only in catalog mode (without paths). Florence setup
-happens automatically only when inference is needed; `apply` never loads the
-model.
+Florence setup happens automatically only when inference is needed; `apply`
+never loads the model.
 Each command runs once and exits. A terminal progress bar shows "X of Y photos
 analyzed"; counts separate application, awaiting review, skips, and failures.
 
@@ -97,11 +87,13 @@ suggestions separately from editable `approved` values:
 
 This approves only the edited tags. Null means unapproved; `[]` approves a
 successful tagging result with no labels. Apply uses the selected run's saved
-policies, not later YAML edits. Catalog-scope runs retain their saved target;
-direct-input runs bind to the explicitly supplied catalog at apply time.
+policies, not later YAML edits. `analyze` results bind to the catalog supplied
+at apply time; `run` binds to the configured catalog automatically.
 Automatic runs never approve older records that are awaiting review.
 
-If a database write fails, retry `apply` without repeating inference. If the
+If a database write fails during `run`, retry `apply --run RUN_ID` without
+repeating inference; the run has already saved its catalog binding. For a run
+created by `analyze`, supply `--database` when retrying. If the
 photo or targeted metadata changed, Fovea retains a conflict rather than
 overwriting newer work. See [Storage and recovery](docs/STORAGE.md).
 

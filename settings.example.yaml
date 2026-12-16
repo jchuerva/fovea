@@ -1,8 +1,6 @@
 catalog:
-  # Used by `run`; `analyze` only accepts image paths and folders.
+  # Required by `run` for safe catalog application.
   database: /absolute/path/to/digikam4.db
-  # Omit album_ids for the whole catalog.
-  # album_ids: [12, 38]
 
 florence:
   enabled: false

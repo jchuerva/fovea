@@ -25,15 +25,15 @@ identity replacement. Real digiKam, real-media, and real-model checks remain **N
 
 | Gate | Acceptance evidence |
 |---|---|
-| Configuration | `true`/`false` defaults, YAML booleans, and explicit CLI precedence; unchanged YAML; invalid fields/types, models, paths, and run-only album selections fail before setup. |
-| Selection and reads | `analyze` requires image paths or folders, recursively selects supported images, deduplicates overlaps, and does not read a catalog; `run` accepts direct paths or whole-catalog/exact-album selection. |
+| Configuration | `true`/`false` defaults, YAML booleans, and explicit CLI precedence; unchanged YAML; invalid fields/types, models, and paths fail before setup. |
+| Selection and reads | Both `analyze` and `run` require image paths or folders; recursively select supported images and deduplicate overlaps. Analysis does not read a catalog. |
 | Independent generation | Caption-only and tag-only requests, zero labels, partial failure, HEIC/RAW decoding, model reuse, and worker crash/timeout recovery. |
 | Review files | Durable writes, null versus empty approvals, original suggestions retained, malformed records reported, compatible pending reuse, and no automatic approval of older review work. |
 | Native writes | Default-caption and Florence-tag boundaries, legacy namespace handling, atomic markers, preserved unrelated metadata, and no schema changes. |
 | Conflict detection | Changed source, catalog identity, manual caption, or targeted tags block stale application; unrelated metadata changes are preserved. |
 | Crash recovery | Stop after preparation, after catalog commit, and before local receipt; replay does not overwrite newer metadata or repeat successful inference. |
-| Locks and storage failures | Single Fovea writer, bounded SQLite lock retry, failed backups/JSON writes, and persistent write failure stopping automatic generation. |
-| Command integration | Analyze never writes the catalog; apply never imports/loads the model; run uses the shared stages; progress and exit status distinguish failure stages. |
+| Locks and storage failures | Single Fovea writer, bounded SQLite lock retry, failed backups/JSON writes, and persistent write failures retaining results for retry. |
+| Command integration | Analyze never writes the catalog; apply never imports/loads the model; run combines direct-input analysis and guarded application; progress and exit status distinguish failure stages. |
 | Backup and restore | Unique consistent application-session backups pass integrity checks and restore the disposable catalog; original media remains unchanged. |
 
 Each implementation step adds its focused tests. When test execution is
@@ -67,10 +67,9 @@ any `run` or `apply`. Use `uv run --locked --no-dev fovea` to invoke the command
    the edited tags land in digiKam without changing the unapproved caption or
    the generated suggestions in JSON. Also try `[]` on another photo: its
    applied marker should prevent repeated missing-tag inference.
-3. Run `run --all-albums` on the copy to override a configured `catalog.album_ids`
-   subset. Also run `run` with direct files/folders; exercise caption/tag
+3. Run `run` with direct files/folders; exercise caption/tag
    `true` and `false` independently, including a manual or translated caption
-   and unrelated tags. Confirm an unknown album or empty YAML selection is rejected.
+   and unrelated tags.
 4. Hold a SQLite write lock against the disposable catalog, apply an approved
    result, release the lock, and retry the same run without inference. Separately,
    change a targeted caption or source after analysis and confirm a conflict.

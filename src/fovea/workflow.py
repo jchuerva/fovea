@@ -435,6 +435,8 @@ def run_paths(
 
     store = RunStore(state)
     manifest = store.manifest(directory)
+    manifest["application_catalog"] = target
+    _save(directory / "run.json", manifest)
     for path, data in store.records(directory):
         changed = False
         for name in data["outputs"]:
