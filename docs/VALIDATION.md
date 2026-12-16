@@ -57,7 +57,7 @@ catalogs are not test prerequisites.
 ## Manual CLI checklist
 
 Use a disposable catalog with JPEG, HEIC, and RAW samples. Close digiKam before
-any `run` or `apply`. Use `uv run --locked fovea` to invoke the commands.
+any `run` or `apply`. Use `uv run fovea` to invoke the commands.
 
 1. Enable Florence and both outputs. Run `analyze` with an image file and a
    folder containing nested images. Confirm the direct results are reviewable
@@ -101,7 +101,7 @@ Reopening/rescanning a real digiKam catalog remains **NOT RUN**.
 - Input: isolated 640x480 JPEG with SHA-256
   `8cd28b372908bcaa704a438965f8de47238c9514d5efefa89c510b82032f9d18`.
 - Command:
-  `uv run --locked --extra florence fovea-caption --photo <isolated-photo>`
+  `uv run --extra florence fovea-caption --photo <isolated-photo>`
 - The first run observed 21,794.34 ms end-to-end provider latency and
   1,899,511,808 bytes peak worker RSS while downloading and loading the model.
 - The next run observed 4,630.05 ms end-to-end provider latency and 1,772,388,352

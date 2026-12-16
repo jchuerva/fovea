@@ -49,7 +49,7 @@ analyzing again with another model creates new results.
 The existing single-photo diagnostic remains available:
 
 ```bash
-uv run --locked --extra florence fovea-caption --photo /path/to/test-photo.jpg
+uv run --extra florence fovea-caption --photo /path/to/test-photo.jpg
 ```
 
 Florence uses `trust_remote_code=True`, so Fovea pins its model revision.
